@@ -11,17 +11,25 @@
 
 ## 진입 경로
 
-노선도 화면(`RouteMapScreen`) → 정류장 탭 → 도착 예정 시트의
-**"여기서 내릴 때 알려주기"** → 다이얼로그(알림 거리, 알람음) → 시작.
+두 곳에서 켤 수 있다. 둘 다 같은 다이얼로그(알림 거리, 알람음)를 거친다.
+
+- 노선도 화면(`RouteMapScreen`)의 정류장 목록에서 각 줄 오른쪽의 **알림 버튼**(`lib/widgets/route_station_row.dart`).
+  켜진 정류장은 버튼이 채워지고 순번 원이 강조되며 "내릴 곳" 태그가 붙는다. 같은 버튼을 다시 누르면 끈다.
+  줄의 나머지 부분을 누르면 기존처럼 도착 예정 시트가 열린다. 버튼은 줄과 따로 접근성 초점을 받는다
+  (`Semantics(container: true)`, "OO에서 내릴 때 알려주기"/"OO 하차 알람 끄기").
+- 정류장 탭 → 도착 예정 시트의 **"여기서 내릴 때 알려주기"**.
+
+목록에서 켜면 위에 진행 카드가 끼어들므로, 목록 중간을 보고 있었다면 카드 높이만큼 스크롤을 보정해
+누른 줄이 제자리에 있게 한다(`_setAlightingStatus`). 끌 때도 같다.
 켜진 동안 노선도 상단에 **진행 카드**(`lib/widgets/alighting_progress_card.dart`)가 뜬다.
 하차 정류장 포함 마지막 4정거장을 가로 노선으로 그리고, 가장 가까운 정류장에 버스 아이콘과
 "내 위치" 말풍선, 아래에 "2정거장 전 · 1.2km" 같은 안내를 보여 준다. 도착 알림이 울리면
 어두운 "곧 하차해주세요" 안내로 바뀐다(알림 제목도 같은 문구). 화면은 3초마다
 `getAlightingAlarmStatus`(stopNames, distanceMeters, remainingStops, arrived)로 갱신한다.
-노선 목록의 그 정류장에는 "내릴 곳" 태그가 붙는다. 끄는 방법은 카드의 "알람 끄기", 시작 스낵바의 "끄기",
+끄는 방법은 목록의 채워진 알림 버튼, 카드의 "알람 끄기", 시작 스낵바의 "끄기",
 같은 정류장 시트의 **"하차 알람 끄기"**, 진행 알림의 "알람 끄기" 액션이다.
 다이얼로그는 정류장 이름 카드, 거리 세그먼트(선택에 따라 안내 문구가 바뀜), 알람음 스위치로 구성된다.
-iOS 등 Android가 아니면 시작 버튼을 보이지 않는다(`AlightingAlarmService.isSupported`).
+iOS 등 Android가 아니면 시작 버튼을 보이지 않는다(`AlightingAlarmService.isSupported`). 목록에서는 알림 버튼 대신 화살표가 보인다.
 GPS가 꺼져 있으면 스낵바의 "위치 설정"으로 시스템 위치 설정을 연다.
 
 ## 구성 요소
@@ -47,10 +55,13 @@ GPS가 꺼져 있으면 스낵바의 "위치 설정"으로 시스템 위치 설�
 
 ## 도착 시 동작과 종료
 
-- 높은 중요도 채널(`alighting_alert`) 알림 + 긴 진동 패턴 + TTS 2회(12초 간격).
+- 높은 중요도 채널(`alighting_alert_v2`) 알림 + 긴 진동 패턴(0.9초×5) + TTS 2회(12초 간격).
+  채널 진동은 꺼 두고 서비스가 직접 진동한다. 채널 진동이 켜져 있으면 알림 진동이
+  서비스 진동을 0.7초 만에 덮어써 끊는다(`cancelled_superseded`). 예전 `alighting_alert` 채널은 지운다.
 - 알람음은 다이얼로그에서 켠 경우만 `BusAlertAlarmSoundPlayer`로 재생한다(60초 자동 정지).
-- TTS는 기존 출력 정책을 따른다: `AppSettings.speaker_mode`가 이어폰 전용이고 이어폰이 없으면
-  말하지 않는다(진동·알림은 그대로). 용도는 `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`.
+- TTS는 기존 출력 정책을 따른다: 설정의 "음성 안내 사용"(`flutter.use_tts`)이 꺼져 있거나,
+  출력 모드(`flutter.speaker_mode`, 없으면 `AppSettings.speaker_mode`)가 이어폰 전용이고 이어폰이
+  없으면 말하지 않는다(진동·알림은 그대로). 용도는 `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`.
 - 도착 알림의 "확인"이나 스와이프 삭제 시 즉시, 그렇지 않으면 60초 뒤 서비스가 끝난다.
   끝난 뒤 남는 알림에는 동작 버튼이 없다.
 
@@ -70,8 +81,13 @@ GPS가 꺼져 있으면 스낵바의 "위치 설정"으로 시스템 위치 설�
 
 1. 에뮬레이터 Extended controls(`…`) > Location > Routes(또는 Single points 탭의 Load GPS/KML)에서 GPX를 불러온다.
 2. 앱에서 동대구역을 지나는 노선(예: 156, 413, 650)의 노선도 → 동대구역(동대구역 방향 정류장) → "여기서 내릴 때 알려주기" → 300m.
+   156번 "동대구역복합환승센터앞"(7011004000)으로도 시험할 수 있지만, 이 경로에서 가장 가까울 때 약 291m라
+   300m·500m에서만 울리고 200m에서는 울리지 않는다.
 3. GPX 재생(속도 배율 2~4배 권장). 진행 알림의 남은 거리가 줄고, 300m 안에서 도착 알림·진동이 울려야 한다.
 4. 로그: `adb logcat -s AlightingAlarmService AlightingAlarmChannel`
+5. 에뮬레이터의 기본 출력 모드는 "이어폰 전용"이라 TTS가 생략된다. 설정 > 음성 안내 > 출력 모드를 "스피커 전용"으로 바꾼다.
+   재생 여부는 `adb shell dumpsys audio`의 `com.google.android.tts` / `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE` 항목,
+   진동은 `adb shell dumpsys vibrator_manager`의 `finished`/`cancelled_superseded`로 확인한다.
 
 직선 경로라 중간 정류장을 지나지 않으므로 "N정거장 전" 표시는 실기기 탑승으로 확인한다.
 
@@ -79,3 +95,5 @@ GPS가 꺼져 있으면 스낵바의 "위치 설정"으로 시스템 위치 설�
 
 - 노선도 API(`getRouteStations`)는 좌표를 `0.0`으로 준다. 좌표는 반드시 로컬 DB에서 찾는다.
 - 반월당 같은 큰 정류장은 방향별로 ID가 다르다. 시트의 정류장(노선 방향 기준)을 그대로 쓴다.
+- Flutter 3.47부터 `action`이 있는 `SnackBar`는 기본으로 사라지지 않는다(`persist`). 시작 스낵바는
+  `persist: false`, 6초로 지정해 노선도 하단을 가리지 않게 한다.

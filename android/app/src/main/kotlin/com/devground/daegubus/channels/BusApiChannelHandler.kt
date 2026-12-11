@@ -41,6 +41,7 @@ class BusApiChannelHandler(activity: MainActivity) : MethodChannel.MethodCallHan
             "getBusRouteDetails" -> queryOperations.getBusRouteDetails(call, result)
             "searchBusRoutes" -> queryOperations.searchBusRoutes(call, result)
             "getStationIdFromBsId" -> queryOperations.getStationIdFromBsId(call, result)
+            "getStationRouteLists" -> queryOperations.getStationRouteLists(call, result)
             "getStationInfo" -> queryOperations.getStationInfo(call, result)
             "getBusArrivalByRouteId" -> queryOperations.getBusArrivalByRouteId(call, result)
             "getBusRouteInfo" -> queryOperations.getBusRouteInfo(call, result)
