@@ -64,7 +64,13 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         const val TRACKING_NOTIFICATION_ID = 20001
         const val ALERT_NOTIFICATION_ID = 20002
         private const val CHANNEL_TRACKING = "alighting_tracking"
-        private const val CHANNEL_ALERT = "alighting_alert"
+        /**
+         * 도착 알림 채널. 진동은 서비스가 직접 긴 패턴으로 울리므로 채널 진동은 끈다.
+         * (채널 진동이 켜져 있으면 알림 진동이 서비스 진동을 0.7초 만에 덮어써 끊는다.)
+         * 채널 설정은 만든 뒤 바꿀 수 없어 ID를 새로 쓰고 이전 채널은 지운다.
+         */
+        private const val CHANNEL_ALERT = "alighting_alert_v2"
+        private const val LEGACY_CHANNEL_ALERT = "alighting_alert"
 
         private const val LOCATION_INTERVAL_MS = 3_000L
         /** 도착 알림 후 알람음·진동을 유지하는 최대 시간. 이후 서비스 종료 */
@@ -424,10 +430,17 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         queued.forEach { speak(it) }
     }
 
-    /** 기존 TTS 출력 정책을 따른다: 이어폰 전용 모드에서 이어폰이 없으면 말하지 않고 진동만 한다. */
+    /**
+     * 기존 TTS 출력 정책을 따른다: 설정의 "음성 안내 사용"이 꺼져 있거나,
+     * 이어폰 전용 모드에서 이어폰이 없으면 말하지 않고 진동·알림만 한다.
+     */
     private fun speak(text: String) {
-        val outputMode = getSharedPreferences("AppSettings", Context.MODE_PRIVATE)
-            .getInt("speaker_mode", BusOutputMode.HEADSET)
+        val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (!flutterPrefs.getBoolean("flutter.use_tts", true)) {
+            Log.i(TAG, "음성 안내 꺼짐 → TTS 생략: $text")
+            return
+        }
+        val outputMode = readOutputMode(flutterPrefs)
         if (outputMode == BusOutputMode.HEADSET && !isHeadsetConnected()) {
             Log.i(TAG, "이어폰 전용 모드 + 이어폰 없음 → TTS 생략: $text")
             return
@@ -438,6 +451,21 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
             return
         }
         engine.speak(text, TextToSpeech.QUEUE_ADD, null, "alighting_${SystemClock.elapsedRealtime()}")
+    }
+
+    /**
+     * 출력 모드는 Flutter 설정(flutter.speaker_mode, Long)이 원본이다. AppSettings 사본은
+     * BusAlertService가 떠 있을 때만 갱신되므로 Flutter 값이 없을 때만 쓴다.
+     */
+    private fun readOutputMode(flutterPrefs: android.content.SharedPreferences): Int {
+        val flutterMode = when (val raw = flutterPrefs.all["flutter.speaker_mode"]) {
+            is Long -> raw.toInt()
+            is Int -> raw
+            is String -> raw.toIntOrNull()
+            else -> null
+        }
+        return flutterMode ?: getSharedPreferences("AppSettings", Context.MODE_PRIVATE)
+            .getInt("speaker_mode", BusOutputMode.HEADSET)
     }
 
     private fun isHeadsetConnected(): Boolean {
@@ -512,10 +540,11 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
                 setShowBadge(false)
             }
         )
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ALERT)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERT, "하차 알람", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "내릴 정류장에 가까워지면 알려줍니다"
-                enableVibration(true)
+                enableVibration(false)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
         )
