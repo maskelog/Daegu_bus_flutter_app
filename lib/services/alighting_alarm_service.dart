@@ -46,6 +46,9 @@ class AlightingAlarmService {
   static const MethodChannel _channel =
       MethodChannel('com.devground.daegubus/alighting_alarm');
 
+  /// 하차 알람은 Android 네이티브 서비스로만 동작한다.
+  static bool get isSupported => Platform.isAndroid;
+
   static Future<AlightingAlarmStartResult> start({
     required RouteStation target,
     String? effectiveStationId,

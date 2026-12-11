@@ -3171,3 +3171,14 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
 - 미실행: 작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
   Gradle 컴파일은 돌리지 못했다. 서비스·채널 코드는 android-all(API 34) jar와
   androidx/Flutter 스텁으로 컴파일만 확인했다. Play Console FGS location 신고 필요.
+
+## 2026-12-11 (2차): 하차 알람 UI 다듬기와 CI gradlew 실행 권한
+
+- 노선도 상단에 켜진 하차 알람 배너(정류장·노선·"끄기") 추가. 노선 목록의 종 아이콘을
+  기점/종점과 같은 태그 형식의 "내릴 곳"(tertiary)으로 바꿨다.
+- 시작 버튼에 준비 중 표시(스피너), 성공 스낵바에 "끄기", GPS 꺼짐 스낵바에 "위치 설정" 액션.
+- 다이얼로그를 정류장 카드 + 전체 폭 거리 세그먼트 + 거리별 안내 문구 + 알람음 스위치로 정리하고 문구를 줄였다.
+- Android가 아닌 플랫폼에서는 시작 버튼을 숨긴다.
+- CI `Run Android unit tests and lint`가 `./gradlew: Permission denied`(exit 126)로 실패했다.
+  `android/gradlew`가 git에 100644로 저장돼 있었기 때문이라 실행 권한(100755)을 줬다.
+  같은 커밋의 `flutter analyze`와 `flutter test`는 통과했다.
