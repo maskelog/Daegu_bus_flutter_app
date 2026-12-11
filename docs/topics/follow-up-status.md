@@ -4,7 +4,18 @@
 > [devlog.md](../devlog.md), 코드 구조 개선 작업은
 > [refactoring-plan.md](../refactoring-plan.md)를 참조한다.
 >
-> 마지막 갱신: 2026-08-04
+> 마지막 갱신: 2026-12-11
+
+
+## 우선순위 높음: 하차 알람 빌드·실기기 확인과 Play 신고
+
+- 현재 상태: 하차 알람(`AlightingAlarmService`, `foregroundServiceType="location"`)을
+  `feature/alight-alarm` 브랜치에 추가했다. 판정 로직 JVM 테스트 9개는 통과했지만,
+  작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
+  `./gradlew :app:compileDebugKotlin`은 아직 실행하지 않았다.
+- 완료 기준: (1) 위 세 명령 통과, (2) 에뮬레이터에서 샘플 GPX로 도착 알림·진동 확인,
+  (3) 실제 버스 탑승으로 "N정거장 전" 갱신과 "다음 정류장" 안내 확인,
+  (4) Play Console 앱 콘텐츠 > 포그라운드 서비스 권한에 location 용도·시연 영상 신고.
 
 ## 우선순위 높음: Android 16 Live Update 회귀 수정 실기기 확인
 

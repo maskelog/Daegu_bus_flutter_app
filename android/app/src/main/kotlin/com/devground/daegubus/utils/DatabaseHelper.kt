@@ -301,6 +301,34 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
         }
     }
 
+    // station_id(10자리) 또는 bsId로 정류장 좌표 조회 (하차 알람용). 좌표가 없거나 0이면 null
+    suspend fun getStationCoordinates(ids: List<String>): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        val candidates = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) return@withContext null
+        try {
+            val db = readableDatabase
+            for (id in candidates) {
+                val coordinates = db.rawQuery(
+                    "SELECT latitude, longitude FROM bus_stops WHERE station_id = ? OR bsId = ? LIMIT 1",
+                    arrayOf(id, id)
+                ).use { c ->
+                    if (c.moveToFirst() && !c.isNull(0) && !c.isNull(1)) {
+                        val lat = c.getDouble(0)
+                        val lng = c.getDouble(1)
+                        if (lat != 0.0 && lng != 0.0) lat to lng else null
+                    } else {
+                        null
+                    }
+                }
+                if (coordinates != null) return@withContext coordinates
+            }
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "getStationCoordinates 오류 ($candidates): ${e.message}")
+            null
+        }
+    }
+
     // 데이터베이스 강제 재설치
     fun forceReinstallDatabase() {
         val dbPath = context.getDatabasePath(DATABASE_NAME)

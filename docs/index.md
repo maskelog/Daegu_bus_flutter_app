@@ -9,7 +9,7 @@
 | [topics/live-update-notification.md](topics/live-update-notification.md) | Android 16 Live Update / Samsung Now Bar 알림 — 현행 아키텍처, 작동 조건, 함정, 폐기된 접근 |
 | [topics/auto-alarm.md](topics/auto-alarm.md) | 출퇴근 자동 알람 — 공휴일 제외, 커스텀 예외 날짜, 모듈 구성 |
 | [topics/tts-audio.md](topics/tts-audio.md) | TTS·오디오 출력 정책 — 출근(스피커)/퇴근(이어폰) 분기 |
-| [topics/method-channels.md](topics/method-channels.md) | Flutter ↔ 네이티브 메서드 채널 — 채널 5개, channels/ 핸들러 구조, 함정 |
+| [topics/method-channels.md](topics/method-channels.md) | Flutter ↔ 네이티브 메서드 채널 — 채널 6개, channels/ 핸들러 구조, 함정 |
 | [topics/bus-detail-ui.md](topics/bus-detail-ui.md) | 버스 상세 모달 — 노선도 진입, 즐겨찾기·승차 알람 액션 |
 | [topics/home-favorite-bus.md](topics/home-favorite-bus.md) | 홈 즐겨찾기 버스 카드 — 브랜드 색상 기반 노선 칩 |
 | [topics/station-ui.md](topics/station-ui.md) | 정류장 번호 배지 — 다크모드 대비가 높은 테마 대응 칩 |
@@ -20,6 +20,7 @@
 | [topics/release-versioning.md](topics/release-versioning.md) | 릴리스 버전 관리 — versionName/versionCode 증가 규칙과 현행 버전 |
 | [topics/build-quality.md](topics/build-quality.md) | 빌드 품질·CI·의존성 — 현행 검증 게이트, 재현 가능한 체크아웃, 정책 민감 권한 |
 | [topics/app-quality-memory-migration.md](topics/app-quality-memory-migration.md) | Google Play 2027 앱 품질 기준 — 메모리, DEX 최적화, 안전한 기기 이전의 현행 대응 |
+| [topics/alighting-alarm.md](topics/alighting-alarm.md) | 하차 알람 — 노선도에서 내릴 정류장 선택, 위치 포그라운드 서비스, 판정 규칙, 에뮬레이터 GPX 테스트 |
 
 ## 시간순 로그
 

@@ -3151,3 +3151,23 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
   좌측 상단 뒤로가기 버튼 표시 확인, 탭 시 노선 상세로 정상 복귀 확인.
 - 이 수정을 포함해 `1.0.4+69` AAB(56.4MB)를 재생성했다. Play Console 업로드는
   아직 수행하지 않았다.
+
+## 2026-12-11: 하차 정류장 도착 알람 추가
+
+- 요청: 버스를 탄 상태에서 내릴 정류장에 가까워지면 알람이 울리게 해 달라.
+- 방식: 버스 실시간 위치 대신 휴대폰 GPS를 쓰는 위치 포그라운드 서비스
+  (`AlightingAlarmService`, `foregroundServiceType="location"`,
+  `FOREGROUND_SERVICE_LOCATION`). 사용자가 직접 시작하므로 앱 사용 중 위치 권한만
+  쓰고 `ACCESS_BACKGROUND_LOCATION`은 추가하지 않았다.
+- 진입: 노선도 → 정류장 탭 → 도착 예정 시트의 "여기서 내릴 때 알려주기".
+  알림 거리 200/300/500m, 알람음 선택. 시트는 `isScrollControlled: true`로 바꿨다.
+- 좌표: 노선도 API가 좌표를 0으로 주므로 `DatabaseHelper.getStationCoordinates()`로
+  `bus_stops.db`의 `station_id`/`bsId`에서 찾는다. 하차 정류장 좌표가 없으면 시작하지 않는다.
+- 판정은 순수 클래스 `AlightingAlarmTracker`로 분리하고 JVM 단위 테스트 9개를 추가했다
+  (Kotlin 2.1 + JUnit 4 단독 실행으로 통과). Dart 쪽은 `AlightingAlarmPlan` 테스트와
+  manifest/서비스 소스 회귀 테스트를 `test/alighting_alarm_plan_test.dart`에 추가했다.
+- 신규 채널 `com.devground.daegubus/alighting_alarm` (`AlightingAlarmChannelHandler`).
+- 에뮬레이터용 샘플 경로 `docs/testing/alighting-alarm-banwoldang-to-dongdaegu.gpx`.
+- 미실행: 작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
+  Gradle 컴파일은 돌리지 못했다. 서비스·채널 코드는 android-all(API 34) jar와
+  androidx/Flutter 스텁으로 컴파일만 확인했다. Play Console FGS location 신고 필요.
