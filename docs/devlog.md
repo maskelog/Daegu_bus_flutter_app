@@ -3151,3 +3151,93 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
   좌측 상단 뒤로가기 버튼 표시 확인, 탭 시 노선 상세로 정상 복귀 확인.
 - 이 수정을 포함해 `1.0.4+69` AAB(56.4MB)를 재생성했다. Play Console 업로드는
   아직 수행하지 않았다.
+
+## 2026-12-11: 하차 정류장 도착 알람 추가
+
+- 요청: 버스를 탄 상태에서 내릴 정류장에 가까워지면 알람이 울리게 해 달라.
+- 방식: 버스 실시간 위치 대신 휴대폰 GPS를 쓰는 위치 포그라운드 서비스
+  (`AlightingAlarmService`, `foregroundServiceType="location"`,
+  `FOREGROUND_SERVICE_LOCATION`). 사용자가 직접 시작하므로 앱 사용 중 위치 권한만
+  쓰고 `ACCESS_BACKGROUND_LOCATION`은 추가하지 않았다.
+- 진입: 노선도 → 정류장 탭 → 도착 예정 시트의 "여기서 내릴 때 알려주기".
+  알림 거리 200/300/500m, 알람음 선택. 시트는 `isScrollControlled: true`로 바꿨다.
+- 좌표: 노선도 API가 좌표를 0으로 주므로 `DatabaseHelper.getStationCoordinates()`로
+  `bus_stops.db`의 `station_id`/`bsId`에서 찾는다. 하차 정류장 좌표가 없으면 시작하지 않는다.
+- 판정은 순수 클래스 `AlightingAlarmTracker`로 분리하고 JVM 단위 테스트 9개를 추가했다
+  (Kotlin 2.1 + JUnit 4 단독 실행으로 통과). Dart 쪽은 `AlightingAlarmPlan` 테스트와
+  manifest/서비스 소스 회귀 테스트를 `test/alighting_alarm_plan_test.dart`에 추가했다.
+- 신규 채널 `com.devground.daegubus/alighting_alarm` (`AlightingAlarmChannelHandler`).
+- 에뮬레이터용 샘플 경로 `docs/testing/alighting-alarm-banwoldang-to-dongdaegu.gpx`.
+- 미실행: 작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
+  Gradle 컴파일은 돌리지 못했다. 서비스·채널 코드는 android-all(API 34) jar와
+  androidx/Flutter 스텁으로 컴파일만 확인했다. Play Console FGS location 신고 필요.
+
+## 2026-12-11 (2차): 하차 알람 UI 다듬기와 CI gradlew 실행 권한
+
+- 노선도 상단에 켜진 하차 알람 배너(정류장·노선·"끄기") 추가. 노선 목록의 종 아이콘을
+  기점/종점과 같은 태그 형식의 "내릴 곳"(tertiary)으로 바꿨다.
+- 시작 버튼에 준비 중 표시(스피너), 성공 스낵바에 "끄기", GPS 꺼짐 스낵바에 "위치 설정" 액션.
+- 다이얼로그를 정류장 카드 + 전체 폭 거리 세그먼트 + 거리별 안내 문구 + 알람음 스위치로 정리하고 문구를 줄였다.
+- Android가 아닌 플랫폼에서는 시작 버튼을 숨긴다.
+- CI `Run Android unit tests and lint`가 `./gradlew: Permission denied`(exit 126)로 실패했다.
+  `android/gradlew`가 git에 100644로 저장돼 있었기 때문이라 실행 권한(100755)을 줬다.
+  같은 커밋의 `flutter analyze`와 `flutter test`는 통과했다.
+
+## 2026-12-11 (3차): 하차 알람 진행 카드
+
+- 사용자가 보낸 지하철 실시간 알림 화면을 참고해 노선도 상단 배너를 진행 카드로 바꿨다:
+  마지막 4정거장 가로 노선, 버스 아이콘·"내 위치" 말풍선, "N정거장 전 · 거리", 큰 "알람 끄기" 버튼,
+  도착 뒤 어두운 "곧 하차해주세요" 안내.
+- 네이티브 상태 조회에 정류장 이름·마지막 거리·남은 정거장·도착 여부를 더했고, 화면은 켜진 동안 3초마다 조회한다.
+- 도착 알림 제목을 "하차 정류장 도착" → "곧 하차해주세요"로 바꿨다(반경 밖에서 미리 울리므로 "지금"이 아닌 "곧").
+- `AlightingAlarmStatus`를 `lib/models/alighting_alarm_status.dart`로 분리하고 위젯 테스트
+  `test/alighting_progress_card_test.dart`(좁은 화면·다크 모드 오버플로 포함)를 추가했다.
+
+## 2026-12-11 (4차): lint MissingPermission 3건 처리
+
+- PR #3 CI의 `:app:lintDebug`가 기존 `MissingPermission` 3건(follow-up-status의 lint 게이트 항목)으로
+  실패했다. 같은 실행에서 Kotlin 컴파일, `:app:testDebugUnitTest`, `flutter analyze`, `flutter test`는 통과했다.
+- `NotificationHandler`의 일회성·오류 알림 2곳과 `StationTrackingService`의 사전 알림 1곳의
+  `notify()`를 `SecurityException` 처리로 감쌌다. 정류장 추적은 알림 권한이 없어도 `startForeground`까지 진행한다.
+- 첫 재실행은 Maven Central 429(Too Many Requests)로 Gradle 설정 단계에서 실패해 한 번 다시 돌렸다.
+
+## 2026-12-11 (5차): 에뮬레이터 확인과 하차 알람 수정
+
+- API 36 에뮬레이터에서 156번 "동대구역복합환승센터앞"을 300m로 켜고 반월당→동대구 GPX를 2배속으로 재생해 확인했다.
+  진행 카드·진행 알림의 남은 거리 갱신, 도착 시 "곧 하차해주세요" 카드·알림, TTS 2회(12초 간격),
+  도착 알림 "확인"·진행 알림 "알람 끄기"·카드 "알람 끄기"로 서비스와 알림이 모두 정리되는 것을 봤다.
+- 진동 수정: 도착 알림 채널의 기본 진동이 서비스의 긴 진동(0.9초×5)을 0.7초 만에 덮어썼다
+  (`dumpsys vibrator_manager`에서 `cancelled_superseded`). 채널을 `alighting_alert_v2`(진동 끔)로 바꾸고
+  예전 채널은 지운다. 수정 후 6.1초 패턴 전체가 `finished`.
+- TTS 수정: 설정의 "음성 안내 사용"을 꺼도 하차 알람은 말했다. `flutter.use_tts`를 확인하고,
+  출력 모드는 `BusAlertService`가 떠 있을 때만 갱신되는 `AppSettings` 사본 대신 `flutter.speaker_mode`를 먼저 읽는다.
+- 스낵바 수정: Flutter 3.47에서 `action`이 있는 SnackBar가 기본으로 계속 떠 있어(`persist`), 시작 스낵바가
+  노선도 하단을 가렸다. `persist: false`, 6초로 지정했다.
+- GPX는 동대구역(1569)을 지나도록 만들어져 환승센터앞까지는 최소 약 291m다. 환승센터앞으로 시험할 때는 300m 이상을 쓴다.
+
+## 2026-12-11 (6차): 노선 목록에서 바로 켜는 하차 알람
+
+- 사용자가 보낸 참고 화면(정류장 줄마다 알람 버튼, 켜진 곳만 채운 색)을 보고 노선도 정류장 목록을 바꿨다.
+  시트를 열지 않고 목록에서 한 번에 켜고 끌 수 있다. 줄 위젯은 `lib/widgets/route_station_row.dart`로 분리했다:
+  순번 원을 세로선으로 잇는 타임라인, 오른쪽 알림 버튼(꺼짐 외곽선·켜짐 primary 채움·처리 중 스피너), "내릴 곳"·기점·종점 태그.
+- 시트와 목록이 같은 다이얼로그·결과 스낵바를 쓰도록 `_showAlightingAlarmDialog`, `_showAlightingStartResult`로 묶었다.
+  목록에서 켰는데 좌표가 없으면 bsId 변환 ID로 한 번 더 시도한다(시트의 `_effectiveStationId`와 같은 역할).
+- 줄 전체 `InkWell`이 버튼의 접근성 라벨을 삼키는 문제가 있어 버튼을 `Semantics(container: true)`로 분리했다.
+- 에뮬레이터에서 목록 30번(동대구역복합환승센터앞)을 켜자 위에 진행 카드가 생기며 목록이 약 7줄 밀렸다.
+  카드 높이 변화만큼 스크롤을 보정하게 고쳤고, 켜고 끌 때 누른 줄이 같은 자리에 있는 것을 확인했다.
+- `test/route_station_row_test.dart` 4개 추가. `flutter analyze` 문제 없음, `flutter test` 92개 통과.
+
+## 2026-12-11 (7차): 출퇴근 즐겨찾기와 출발·도착으로 찾기
+
+- 요청: 정류장 이름을 입력해 출발·도착을 바로 정하는 간단한 찾기, 타는 버스가 일정한 사용자를 위한 출근·퇴근 즐겨찾기.
+  현재 상태는 [topics/commute-trip.md](topics/commute-trip.md).
+- 홈 맨 위에 출퇴근 카드 두 개(`CommuteSection`), 찾기 화면(`TripPlannerScreen`)을 추가했다. 결과 카드에서 승차·하차 알람을 바로 켠다.
+  하차 알람 다이얼로그를 `lib/widgets/alighting_alarm_dialog.dart`로 옮겨 노선도와 같이 쓴다.
+- 공통 노선은 로컬 DB `route_list`로 고른다. 이를 위해 네이티브 `getStationRouteLists`를 추가했다(MethodChannel 37개).
+- 에뮬레이터에서 반월당역(1번출구)1 ↔ 동대구역복합환승센터앞을 확인하다가, 사용자가 길 건너편 정류장을 고르면
+  "반대 방향"으로 결과가 비는 문제가 컸다. 고른 정류장 주변(탈 쪽 150m, 내릴 쪽 300m)을 묶어 함께 찾게 했다.
+  동대구역복합환승센터건너 → 반월당역(1번출구)1은 이제 "옆 환승센터앞에서 승차"하는 650번과
+  264m 떨어진 남문아파트앞에서 내리는 동구1-1을 보여 준다.
+- 검색 입력이 전역 테마의 알약 테두리를 물려받아 어색했다. 테두리·채움을 끈 평평한 입력으로 바꿨다.
+- `test/trip_planner_test.dart` 추가, `android_quality_regression_test.dart`의 메서드 목록 갱신.
+  `flutter analyze` 문제 없음, `flutter test` 102개 통과.

@@ -11,7 +11,7 @@ int _occurrences(String source, String pattern) {
 }
 
 void main() {
-  test('bus_api 채널은 책임별 operation으로 분리하고 36개 메서드를 보존한다', () {
+  test('bus_api 채널은 책임별 operation으로 분리하고 37개 메서드를 보존한다', () {
     const basePath =
         'kotlin/com/devground/daegubus/channels/';
     final channelSource = _readAndroidSource(
@@ -52,6 +52,7 @@ void main() {
       'getBusRouteDetails',
       'searchBusRoutes',
       'getStationIdFromBsId',
+      'getStationRouteLists',
       'getStationInfo',
       'getBusArrivalByRouteId',
       'getBusRouteInfo',

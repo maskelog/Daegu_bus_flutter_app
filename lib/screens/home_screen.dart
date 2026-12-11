@@ -31,6 +31,7 @@ import '../utils/home_search_result_sync.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/permission_service.dart';
 import 'home_widgets.dart';
+import '../widgets/commute_section.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -47,6 +48,9 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _refreshTimer;
   final List<BusStop> _favoriteStops = [];
   List<BusStop> _nearbyStops = [];
+
+  /// 당겨서 새로고침할 때 출퇴근 카드의 도착 정보도 다시 불러오게 한다.
+  int _commuteRefreshToken = 0;
   BusStop? _selectedStop;
   List<BusArrival> _busArrivals = [];
   final Map<String, List<BusArrival>> _stationArrivals = {};
@@ -148,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _commuteRefreshToken++;
     });
     try {
       await _loadFavoriteBuses();
@@ -683,6 +688,21 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           _buildAutoAlarmChips(alarms),
           const SizedBox(height: 8),
+          HomeSectionHeader(
+            title: '출퇴근',
+            icon: Icons.commute_rounded,
+            iconColor: colorScheme.primary,
+          ),
+          const SizedBox(height: 8),
+          CommuteSection(
+            suggestions: [
+              for (final stop in _favoriteStops) stop.copyWith(isFavorite: true),
+              ..._nearbyStops,
+            ],
+            nearestStop: _nearbyStops.isNotEmpty ? _nearbyStops.first : null,
+            refreshToken: _commuteRefreshToken,
+          ),
+          const SizedBox(height: 12),
           StationLoadingWidget(
             onNearbyStopsLoaded: _onNearbyStopsLoaded,
             onFavoriteStopsLoaded: _onFavoriteStopsLoaded,

@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../models/bus_arrival.dart';
 import '../models/bus_route.dart';
 import '../models/bus_stop.dart';
 import '../models/route_station.dart';
+import '../services/alighting_alarm_service.dart';
 import '../services/api_service.dart';
+import '../widgets/alighting_alarm_dialog.dart';
+import '../widgets/alighting_progress_card.dart';
 import '../widgets/home_search_bar.dart';
+import '../widgets/route_station_row.dart';
 import '../widgets/unified_bus_detail_widget.dart';
 import '../utils/route_branding.dart';
 import 'map_screen.dart';
@@ -34,9 +40,50 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
   BusRoute? _selectedRoute;
   List<RouteStation> _routeStations = [];
 
+  /// 켜져 있는 하차 알람 (노선 목록 표시와 상단 진행 카드용)
+  AlightingAlarmStatus _alightingStatus = AlightingAlarmStatus.inactive;
+
+  /// 하차 알람이 켜져 있는 동안 진행 카드를 갱신하는 타이머
+  Timer? _alightingPoller;
+
+  /// 노선 상세 스크롤. 진행 카드가 생기거나 사라질 때 보던 위치를 유지하는 데 쓴다.
+  final ScrollController _detailsScroll = ScrollController();
+  final GlobalKey _progressCardKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _alightingPoller?.cancel();
+    _detailsScroll.dispose();
+    super.dispose();
+  }
+
+  /// 진행 카드가 목록 위에서 차지하는 높이(아래 간격 포함). 없으면 0.
+  double _progressCardExtent() {
+    if (!_alightingStatus.active) return 0;
+    final box =
+        _progressCardKey.currentContext?.findRenderObject() as RenderBox?;
+    return box == null || !box.hasSize ? 0 : box.size.height + 16;
+  }
+
+  /// 하차 알람 상태를 바꾼다. 목록 중간을 보고 있을 때 진행 카드가 생기거나
+  /// 높이가 바뀌어도 정류장 줄이 밀려나지 않도록 그만큼 스크롤을 보정한다.
+  void _setAlightingStatus(AlightingAlarmStatus status) {
+    final before = _progressCardExtent();
+    setState(() => _alightingStatus = status);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_detailsScroll.hasClients) return;
+      final delta = _progressCardExtent() - before;
+      final position = _detailsScroll.position;
+      if (delta == 0 || position.pixels <= 0) return;
+      _detailsScroll.jumpTo((position.pixels + delta)
+          .clamp(position.minScrollExtent, position.maxScrollExtent));
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _refreshAlightingStatus();
     if (widget.initialRoute != null) {
       _selectedRoute = widget.initialRoute;
       _isLoading = true;
@@ -99,19 +146,118 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     );
   }
 
+  Future<void> _refreshAlightingStatus() async {
+    final status = await AlightingAlarmService.status();
+    if (!mounted) return;
+    _setAlightingStatus(status);
+    if (status.active) {
+      _alightingPoller ??= Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _refreshAlightingStatus(),
+      );
+    } else {
+      _alightingPoller?.cancel();
+      _alightingPoller = null;
+    }
+  }
+
+  /// 시작 요청 직후에는 네이티브 서비스가 아직 상태를 채우지 않았을 수 있어 잠깐 다시 조회한다.
+  Future<void> _refreshAlightingStatusUntilActive() async {
+    for (var i = 0; i < 6 && mounted; i++) {
+      await _refreshAlightingStatus();
+      if (_alightingStatus.active) return;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> _stopAlightingFromBanner() async {
+    await AlightingAlarmService.stop();
+    if (!mounted) return;
+    _setAlightingStatus(AlightingAlarmStatus.inactive);
+    _alightingPoller?.cancel();
+    _alightingPoller = null;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('하차 알람을 껐어요.')),
+    );
+  }
+
+  /// 목록의 하차 알람 버튼을 처리 중인 정류장 (중복 탭 방지·스피너 표시)
+  String? _alightingBusyStationId;
+
+  bool _isAlightingTarget(RouteStation station) =>
+      _alightingStatus.active &&
+      station.stationId == _alightingStatus.targetStationId;
+
+  /// 노선 목록의 하차 알람 버튼: 켜진 정류장이면 끄고, 아니면 설정 다이얼로그 후 켠다.
+  Future<void> _toggleAlightingFromList(RouteStation station) async {
+    if (_alightingBusyStationId != null) return;
+    if (_isAlightingTarget(station)) {
+      setState(() => _alightingBusyStationId = station.stationId);
+      await _stopAlightingFromBanner();
+      if (mounted) setState(() => _alightingBusyStationId = null);
+      return;
+    }
+
+    final options = await showAlightingAlarmDialog(
+      context,
+      stationName: station.stationName,
+      routeNo: _selectedRoute?.routeNo,
+    );
+    if (options == null || !mounted) return;
+
+    setState(() => _alightingBusyStationId = station.stationId);
+    Future<AlightingAlarmStartResult> start([String? effectiveId]) =>
+        AlightingAlarmService.start(
+          target: station,
+          effectiveStationId: effectiveId,
+          routeStations: _routeStations,
+          routeNo: _selectedRoute?.routeNo,
+          radiusMeters: options.radiusMeters,
+          alarmSound: options.alarmSound,
+        );
+    var result = await start();
+    // 정류장 시트처럼 bsId만 DB에 있는 경우를 위해 변환 ID로 한 번 더 시도한다.
+    if (result == AlightingAlarmStartResult.noCoordinates) {
+      final converted = await ApiService.getStationIdFromBsId(station.stationId)
+          .catchError((_) => null);
+      if (converted != null &&
+          converted.isNotEmpty &&
+          converted != station.stationId) {
+        result = await start(converted);
+      }
+    }
+    if (!mounted) return;
+    if (isAlightingStarted(result)) {
+      await _refreshAlightingStatusUntilActive();
+    }
+    if (!mounted) return;
+    setState(() => _alightingBusyStationId = null);
+    showAlightingStartResult(
+      context,
+      result: result,
+      stationName: station.stationName,
+      radiusMeters: options.radiusMeters,
+      onCancelled: _refreshAlightingStatus,
+    );
+  }
+
   Future<void> _showStationArrivals(RouteStation station) async {
     final colorScheme = Theme.of(context).colorScheme;
-    showModalBottomSheet(
+    await showModalBottomSheet(
       context: context,
       backgroundColor: colorScheme.surface,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (_) => _StationArrivalsSheet(
         parentContext: context,
         station: station,
         currentRouteNo: _selectedRoute?.routeNo,
+        routeStations: _routeStations,
         onShowOnHome: _showStationOnHome,
+        onAlightingCancelled: _refreshAlightingStatus,
       ),
     );
+    _refreshAlightingStatusUntilActive();
   }
 
   void _showStationOnHome(BusStop stop) {
@@ -227,12 +373,21 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     final route = _selectedRoute!;
 
     return SingleChildScrollView(
+      controller: _detailsScroll,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildRouteHeaderCard(route, theme, colorScheme),
           const SizedBox(height: 16),
+          if (_alightingStatus.active) ...[
+            AlightingProgressCard(
+              key: _progressCardKey,
+              status: _alightingStatus,
+              onStop: _stopAlightingFromBanner,
+            ),
+            const SizedBox(height: 16),
+          ],
           Card(
             color: colorScheme.surfaceContainerHighest,
             elevation: 2,
@@ -259,62 +414,19 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                     ..._routeStations.asMap().entries.map((entry) {
                       final index = entry.key;
                       final station = entry.value;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                      return RouteStationRow(
+                        index: index,
+                        station: station,
+                        isFirst: index == 0,
+                        isLast: index == _routeStations.length - 1,
+                        isAlightingTarget: _isAlightingTarget(station),
+                        alightingBusy:
+                            _alightingBusyStationId == station.stationId,
+                        showAlightingButton:
+                            AlightingAlarmService.isSupported,
                         onTap: () => _showStationArrivals(station),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 6, horizontal: 4),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color: station.stationType ==
-                                          StationType.start
-                                      ? colorScheme.primary
-                                      : station.stationType == StationType.end
-                                          ? colorScheme.error
-                                          : colorScheme.secondary,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    '${index + 1}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  station.stationName,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurface,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              if (station.stationType == StationType.start)
-                                _stationTag('기점', colorScheme.primaryContainer,
-                                    colorScheme.onPrimaryContainer)
-                              else if (station.stationType == StationType.end)
-                                _stationTag('종점', colorScheme.errorContainer,
-                                    colorScheme.onErrorContainer),
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.chevron_right,
-                                size: 18,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
+                        onAlightingPressed: () =>
+                            _toggleAlightingFromList(station),
                       );
                     })
                   else if (_isLoading)
@@ -482,24 +594,6 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
       tripCount: tripCount,
     );
   }
-
-  Widget _stationTag(String label, Color bg, Color fg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: fg,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
 }
 
 class _RouteDescription {
@@ -563,13 +657,19 @@ class _StationArrivalsSheet extends StatefulWidget {
   final BuildContext parentContext;
   final RouteStation station;
   final String? currentRouteNo;
+  final List<RouteStation> routeStations;
   final ValueChanged<BusStop> onShowOnHome;
+
+  /// 시트가 닫힌 뒤 스낵바의 "끄기"로 알람을 껐을 때 노선도 상태를 갱신한다.
+  final VoidCallback? onAlightingCancelled;
 
   const _StationArrivalsSheet({
     required this.parentContext,
     required this.station,
     this.currentRouteNo,
+    this.routeStations = const [],
     required this.onShowOnHome,
+    this.onAlightingCancelled,
   });
 
   @override
@@ -581,12 +681,25 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
   String? _errorMessage;
   List<BusArrival> _arrivals = [];
   late String _effectiveStationId;
+  AlightingAlarmStatus _alightingStatus = AlightingAlarmStatus.inactive;
+  bool _alightingBusy = false;
+
+  bool get _isAlightingTarget =>
+      _alightingStatus.active &&
+      _alightingStatus.targetStationId == widget.station.stationId;
 
   @override
   void initState() {
     super.initState();
     _effectiveStationId = widget.station.stationId;
     _load();
+    _loadAlightingStatus();
+  }
+
+  Future<void> _loadAlightingStatus() async {
+    final status = await AlightingAlarmService.status();
+    if (!mounted) return;
+    setState(() => _alightingStatus = status);
   }
 
   Future<void> _load() async {
@@ -729,6 +842,43 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
                 ),
               ),
             const SizedBox(height: 12),
+            if (widget.currentRouteNo != null &&
+                AlightingAlarmService.isSupported) ...[
+              SizedBox(
+                width: double.infinity,
+                child: _isAlightingTarget
+                    ? FilledButton.tonalIcon(
+                        onPressed: _alightingBusy ? null : _stopAlightingAlarm,
+                        icon: _alightingBusy
+                            ? const _ButtonSpinner()
+                            : const Icon(Icons.notifications_off_rounded,
+                                size: 18),
+                        label: const Text('하차 알람 끄기'),
+                      )
+                    : FilledButton.icon(
+                        onPressed:
+                            _alightingBusy ? null : _startAlightingAlarm,
+                        icon: _alightingBusy
+                            ? const _ButtonSpinner()
+                            : const Icon(Icons.notifications_active_rounded,
+                                size: 18),
+                        label: Text(_alightingBusy
+                            ? '하차 알람 준비 중…'
+                            : '여기서 내릴 때 알려주기'),
+                      ),
+              ),
+              if (_alightingStatus.active && !_isAlightingTarget)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '켜져 있는 ${_alightingStatus.targetName ?? '하차'} 알람은 이 정류장으로 바뀌어요.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
@@ -740,6 +890,53 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _startAlightingAlarm() async {
+    final options = await showAlightingAlarmDialog(
+      context,
+      stationName: widget.station.stationName,
+      routeNo: widget.currentRouteNo,
+    );
+    if (options == null || !mounted) return;
+
+    setState(() => _alightingBusy = true);
+    final result = await AlightingAlarmService.start(
+      target: widget.station,
+      effectiveStationId: _effectiveStationId,
+      routeStations: widget.routeStations,
+      routeNo: widget.currentRouteNo,
+      radiusMeters: options.radiusMeters,
+      alarmSound: options.alarmSound,
+    );
+    if (!mounted) return;
+    setState(() => _alightingBusy = false);
+
+    if (isAlightingStarted(result)) {
+      Navigator.of(context).pop();
+    }
+    if (!widget.parentContext.mounted) return;
+    showAlightingStartResult(
+      widget.parentContext,
+      result: result,
+      stationName: widget.station.stationName,
+      radiusMeters: options.radiusMeters,
+      onCancelled: widget.onAlightingCancelled,
+    );
+  }
+
+  Future<void> _stopAlightingAlarm() async {
+    setState(() => _alightingBusy = true);
+    await AlightingAlarmService.stop();
+    if (!mounted) return;
+    setState(() {
+      _alightingBusy = false;
+      _alightingStatus = AlightingAlarmStatus.inactive;
+    });
+    if (!widget.parentContext.mounted) return;
+    ScaffoldMessenger.maybeOf(widget.parentContext)?.showSnackBar(
+      const SnackBar(content: Text('하차 알람을 껐어요.')),
     );
   }
 
@@ -759,10 +956,15 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
   }
 }
 
+class _ButtonSpinner extends StatelessWidget {
+  const _ButtonSpinner();
 
-
-
-
-
-
-
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 18,
+      height: 18,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
+  }
+}

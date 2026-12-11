@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
 import '../models/bus_arrival.dart';
 import '../models/bus_info.dart';
 import '../models/bus_stop.dart';
@@ -196,6 +199,39 @@ class StationService {
       return null;
     }
   }
+
+  /// 로컬 DB의 정류장별 노선 번호 목록. 키는 요청한 ID(stationId 또는 bsId)다.
+  /// 결과는 앱이 떠 있는 동안 기억한다 (DB 내용은 앱 업데이트 전까지 바뀌지 않는다).
+  Future<Map<String, List<String>>> getStationRouteLists(
+      Iterable<String> ids) async {
+    final wanted =
+        ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    final missing =
+        wanted.where((id) => !_routeListCache.containsKey(id)).toList();
+    if (missing.isNotEmpty) {
+      try {
+        final raw = await const MethodChannel(_methodChannel).invokeMethod<Map>(
+          'getStationRouteLists',
+          {'ids': missing},
+        );
+        for (final id in missing) {
+          final routes = raw?[id];
+          _routeListCache[id] = routes is List
+              ? routes.map((r) => r.toString()).toList()
+              : const <String>[];
+        }
+      } catch (e) {
+        logMessage('정류장 노선 목록 조회 오류: $e', level: LogLevel.error);
+      }
+    }
+    return {
+      for (final id in wanted)
+        if ((_routeListCache[id] ?? const []).isNotEmpty)
+          id: _routeListCache[id]!,
+    };
+  }
+
+  final Map<String, List<String>> _routeListCache = {};
 
   /// 네이티브 메서드 호출 공통 함수
   Future<String?> _callNativeMethod(

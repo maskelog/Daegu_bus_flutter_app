@@ -84,6 +84,12 @@ class ApiService {
     return _instance._routeService.getRouteStations(routeId);
   }
 
+  /// 로컬 DB에서 정류장별 노선 번호 목록 조회 (id → [routeNo])
+  static Future<Map<String, List<String>>> getStationRouteLists(
+      Iterable<String> ids) {
+    return _instance._stationService.getStationRouteLists(ids);
+  }
+
   /// bsId를 stationId로 변환 API
   static Future<String?> getStationIdFromBsId(String bsId) async {
     // StationService의 getStationIdFromBsId 메서드를 호출

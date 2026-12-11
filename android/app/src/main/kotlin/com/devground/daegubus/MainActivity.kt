@@ -31,6 +31,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import io.flutter.plugins.GeneratedPluginRegistrant
 import android.app.Notification
+import com.devground.daegubus.channels.AlightingAlarmChannelHandler
 import com.devground.daegubus.channels.BusApiChannelHandler
 import com.devground.daegubus.channels.BusTrackingChannelHandler
 import com.devground.daegubus.channels.PermissionChannelHandler
@@ -67,6 +68,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private val STATION_TRACKING_CHANNEL = "com.devground.daegubus/station_tracking"
     private val BUS_TRACKING_CHANNEL = "com.devground.daegubus/bus_tracking"
     private val PERMISSION_CHANNEL = "com.devground.daegubus/permission"
+    private val ALIGHTING_ALARM_CHANNEL = "com.devground.daegubus/alighting_alarm"
     private val TAG = "MainActivity"
 
     internal lateinit var busApiService: BusApiService
@@ -122,8 +124,10 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 .setMethodCallHandler(StationTrackingChannelHandler(this))
             MethodChannel(messenger, BUS_TRACKING_CHANNEL)
                 .setMethodCallHandler(BusTrackingChannelHandler(this))
+            MethodChannel(messenger, ALIGHTING_ALARM_CHANNEL)
+                .setMethodCallHandler(AlightingAlarmChannelHandler(this))
 
-            Log.d(TAG, "✅ MethodChannel 생성 완료 (BUS_API, TTS, PERMISSION, STATION_TRACKING, BUS_TRACKING)")
+            Log.d(TAG, "✅ MethodChannel 생성 완료 (BUS_API, TTS, PERMISSION, STATION_TRACKING, BUS_TRACKING, ALIGHTING_ALARM)")
         } catch (e: Exception) {
             Log.e(TAG, "❌ Flutter 엔진 설정 오류: ${e.message}", e)
         }
