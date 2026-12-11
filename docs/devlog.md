@@ -3192,3 +3192,11 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
 - 도착 알림 제목을 "하차 정류장 도착" → "곧 하차해주세요"로 바꿨다(반경 밖에서 미리 울리므로 "지금"이 아닌 "곧").
 - `AlightingAlarmStatus`를 `lib/models/alighting_alarm_status.dart`로 분리하고 위젯 테스트
   `test/alighting_progress_card_test.dart`(좁은 화면·다크 모드 오버플로 포함)를 추가했다.
+
+## 2026-12-11 (4차): lint MissingPermission 3건 처리
+
+- PR #3 CI의 `:app:lintDebug`가 기존 `MissingPermission` 3건(follow-up-status의 lint 게이트 항목)으로
+  실패했다. 같은 실행에서 Kotlin 컴파일, `:app:testDebugUnitTest`, `flutter analyze`, `flutter test`는 통과했다.
+- `NotificationHandler`의 일회성·오류 알림 2곳과 `StationTrackingService`의 사전 알림 1곳의
+  `notify()`를 `SecurityException` 처리로 감쌌다. 정류장 추적은 알림 권한이 없어도 `startForeground`까지 진행한다.
+- 첫 재실행은 Maven Central 429(Too Many Requests)로 Gradle 설정 단계에서 실패해 한 번 다시 돌렸다.

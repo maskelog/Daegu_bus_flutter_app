@@ -78,9 +78,10 @@
 
 ## 우선순위 높음: Android lint 게이트 복구
 
-- 현재 상태: 2026-08-29 `:app:lintDebug`는 기존 `MissingPermission` 3건
-  (`NotificationHandler.kt` 2건, `StationTrackingService.kt` 1건)과 개발자 로컬
-  `android/local.properties`의 `PropertyEscape` 2건으로 실패한다. 같은 실행의
+- 현재 상태: 2026-12-11 `MissingPermission` 3건(`NotificationHandler.kt` 2건,
+  `StationTrackingService.kt` 1건)은 `notify()`를 `SecurityException` 처리로 감싸 고쳤다
+  (`feature/alight-alarm`, CI 결과로 확인 예정). 개발자 로컬 `android/local.properties`의
+  `PropertyEscape` 2건은 남아 있다. 2026-08-29 기록: 위 5건으로 `:app:lintDebug`가 실패했다. 같은 실행의
   `:app:testDebugUnitTest`는 성공했고, 앱 품질 최적화 변경 파일에서 새 lint 오류는
   나오지 않았다.
 - 완료 기준: 알림 권한 거부/SecurityException 경로를 동작 테스트로 고정해 3개 호출을

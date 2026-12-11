@@ -333,7 +333,12 @@ class StationTrackingService : Service() {
 
             // 포그라운드 서비스 시작 전에 알림 먼저 표시
             val notificationManager = NotificationManagerCompat.from(this)
-            notificationManager.notify(STATION_TRACKING_NOTIFICATION_ID, notification)
+            try {
+                notificationManager.notify(STATION_TRACKING_NOTIFICATION_ID, notification)
+            } catch (e: SecurityException) {
+                // 알림 권한이 없어도 포그라운드 서비스는 이어서 시작한다.
+                Log.w(TAG, "알림 권한 없음, 사전 알림 생략: ${e.message}")
+            }
 
             // 포그라운드 서비스 시작
             startForeground(STATION_TRACKING_NOTIFICATION_ID, notification)

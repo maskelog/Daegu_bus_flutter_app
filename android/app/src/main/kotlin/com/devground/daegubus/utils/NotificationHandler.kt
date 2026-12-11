@@ -546,7 +546,12 @@ class NotificationHandler(private val context: Context) {
             .setAutoCancel(true)
             .addAction(R.drawable.ic_cancel, "종료", createCancelBroadcastPendingIntent(routeId, busNo, stationName, notificationId, isAutoAlarm))
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            // Android 13+ 알림 권한이 꺼져 있으면 게시하지 않는다.
+            Log.w(TAG, "알림 권한 없음, 알림 생략: ${e.message}")
+        }
     }
 
      fun sendErrorNotification(routeId: String?, busNo: String?, stationName: String?, message: String) {
@@ -559,7 +564,12 @@ class NotificationHandler(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(createPendingIntent())
             .setAutoCancel(true)
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            // Android 13+ 알림 권한이 꺼져 있으면 게시하지 않는다.
+            Log.w(TAG, "알림 권한 없음, 알림 생략: ${e.message}")
+        }
     }
 
      fun cancelNotification(id: Int) {
