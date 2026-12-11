@@ -3182,3 +3182,13 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
 - CI `Run Android unit tests and lint`가 `./gradlew: Permission denied`(exit 126)로 실패했다.
   `android/gradlew`가 git에 100644로 저장돼 있었기 때문이라 실행 권한(100755)을 줬다.
   같은 커밋의 `flutter analyze`와 `flutter test`는 통과했다.
+
+## 2026-12-11 (3차): 하차 알람 진행 카드
+
+- 사용자가 보낸 지하철 실시간 알림 화면을 참고해 노선도 상단 배너를 진행 카드로 바꿨다:
+  마지막 4정거장 가로 노선, 버스 아이콘·"내 위치" 말풍선, "N정거장 전 · 거리", 큰 "알람 끄기" 버튼,
+  도착 뒤 어두운 "곧 하차해주세요" 안내.
+- 네이티브 상태 조회에 정류장 이름·마지막 거리·남은 정거장·도착 여부를 더했고, 화면은 켜진 동안 3초마다 조회한다.
+- 도착 알림 제목을 "하차 정류장 도착" → "곧 하차해주세요"로 바꿨다(반경 밖에서 미리 울리므로 "지금"이 아닌 "곧").
+- `AlightingAlarmStatus`를 `lib/models/alighting_alarm_status.dart`로 분리하고 위젯 테스트
+  `test/alighting_progress_card_test.dart`(좁은 화면·다크 모드 오버플로 포함)를 추가했다.

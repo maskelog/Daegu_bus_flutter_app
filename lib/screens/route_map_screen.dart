@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -8,6 +10,7 @@ import '../models/route_station.dart';
 import '../services/alighting_alarm_service.dart';
 import '../services/api_service.dart';
 import '../utils/alighting_alarm_plan.dart';
+import '../widgets/alighting_progress_card.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/unified_bus_detail_widget.dart';
 import '../utils/route_branding.dart';
@@ -38,8 +41,17 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
   BusRoute? _selectedRoute;
   List<RouteStation> _routeStations = [];
 
-  /// 켜져 있는 하차 알람 (노선 목록 표시와 상단 배너용)
+  /// 켜져 있는 하차 알람 (노선 목록 표시와 상단 진행 카드용)
   AlightingAlarmStatus _alightingStatus = AlightingAlarmStatus.inactive;
+
+  /// 하차 알람이 켜져 있는 동안 진행 카드를 갱신하는 타이머
+  Timer? _alightingPoller;
+
+  @override
+  void dispose() {
+    _alightingPoller?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -113,68 +125,25 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     setState(() {
       _alightingStatus = status;
     });
+    if (status.active) {
+      _alightingPoller ??= Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _refreshAlightingStatus(),
+      );
+    } else {
+      _alightingPoller?.cancel();
+      _alightingPoller = null;
+    }
   }
 
   Future<void> _stopAlightingFromBanner() async {
     await AlightingAlarmService.stop();
     if (!mounted) return;
     setState(() => _alightingStatus = AlightingAlarmStatus.inactive);
+    _alightingPoller?.cancel();
+    _alightingPoller = null;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(content: Text('하차 알람을 껐어요.')),
-    );
-  }
-
-  Widget _buildAlightingBanner(ThemeData theme, ColorScheme colorScheme) {
-    final status = _alightingStatus;
-    final routeLabel = (status.routeNo?.isNotEmpty ?? false)
-        ? '${status.routeNo}번 · '
-        : '';
-    return Semantics(
-      container: true,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        decoration: BoxDecoration(
-          color: colorScheme.tertiaryContainer,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.notifications_active_rounded,
-                color: colorScheme.onTertiaryContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${status.targetName ?? '하차 정류장'}에서 알려드려요',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: colorScheme.onTertiaryContainer,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Text(
-                    '$routeLabel하차 알람 켜짐',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onTertiaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            TextButton(
-              onPressed: _stopAlightingFromBanner,
-              style: TextButton.styleFrom(
-                foregroundColor: colorScheme.onTertiaryContainer,
-                minimumSize: const Size(48, 48),
-              ),
-              child: const Text('끄기'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -317,7 +286,10 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
           _buildRouteHeaderCard(route, theme, colorScheme),
           const SizedBox(height: 16),
           if (_alightingStatus.active) ...[
-            _buildAlightingBanner(theme, colorScheme),
+            AlightingProgressCard(
+              status: _alightingStatus,
+              onStop: _stopAlightingFromBanner,
+            ),
             const SizedBox(height: 16),
           ],
           Card(

@@ -20,7 +20,7 @@ import org.json.JSONObject
  * - `startAlightingAlarm`: 노선 정류장 ID를 로컬 DB 좌표로 바꾼 뒤 [AlightingAlarmService]를 시작한다.
  *   (노선도 API는 정류장 좌표를 주지 않으므로 bus_stops.db의 위경도를 사용)
  * - `stopAlightingAlarm`: 하차 알람 중지
- * - `getAlightingAlarmStatus`: 현재 하차 알람 상태
+ * - `getAlightingAlarmStatus`: 현재 하차 알람 상태와 진행(정류장 이름, 남은 거리·정거장, 도착 여부)
  */
 class AlightingAlarmChannelHandler(private val activity: MainActivity) : MethodChannel.MethodCallHandler {
 
@@ -120,5 +120,9 @@ class AlightingAlarmChannelHandler(private val activity: MainActivity) : MethodC
         "targetStationId" to AlightingAlarmService.activeTargetId,
         "targetName" to AlightingAlarmService.activeTargetName,
         "routeNo" to AlightingAlarmService.activeRouteNo,
+        "stopNames" to AlightingAlarmService.activeStopNames,
+        "distanceMeters" to AlightingAlarmService.lastDistanceMeters,
+        "remainingStops" to AlightingAlarmService.lastRemainingStops,
+        "arrived" to AlightingAlarmService.arrived,
     )
 }

@@ -4,8 +4,11 @@ import 'package:daegu_bus_app/main.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../models/alighting_alarm_status.dart';
 import '../models/route_station.dart';
 import '../utils/alighting_alarm_plan.dart';
+
+export '../models/alighting_alarm_status.dart';
 
 enum AlightingAlarmStartResult {
   started,
@@ -18,22 +21,6 @@ enum AlightingAlarmStartResult {
   noCoordinates,
   unsupported,
   failed,
-}
-
-class AlightingAlarmStatus {
-  final bool active;
-  final String? targetStationId;
-  final String? targetName;
-  final String? routeNo;
-
-  const AlightingAlarmStatus({
-    required this.active,
-    this.targetStationId,
-    this.targetName,
-    this.routeNo,
-  });
-
-  static const inactive = AlightingAlarmStatus(active: false);
 }
 
 /// 하차 알람 (버스 탑승 중 내릴 정류장 접근 시 진동·알림·TTS).
@@ -125,12 +112,7 @@ class AlightingAlarmService {
       final raw = await _channel
           .invokeMapMethod<String, dynamic>('getAlightingAlarmStatus');
       if (raw == null) return AlightingAlarmStatus.inactive;
-      return AlightingAlarmStatus(
-        active: raw['active'] == true,
-        targetStationId: raw['targetStationId'] as String?,
-        targetName: raw['targetName'] as String?,
-        routeNo: raw['routeNo'] as String?,
-      );
+      return AlightingAlarmStatus.fromMap(raw);
     } catch (e) {
       logMessage('❌ 하차 알람 상태 조회 오류: $e', level: LogLevel.error);
       return AlightingAlarmStatus.inactive;

@@ -78,8 +78,27 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
             private set
         @Volatile var activeRouteNo: String? = null
             private set
+        /** 노선 순서의 정류장 이름 (마지막이 하차 정류장). 노선도 진행 표시용 */
+        @Volatile var activeStopNames: List<String> = emptyList()
+            private set
+        @Volatile var lastDistanceMeters: Double? = null
+            private set
+        @Volatile var lastRemainingStops: Int? = null
+            private set
+        @Volatile var arrived: Boolean = false
+            private set
 
         fun isActive(): Boolean = activeTargetId != null
+
+        private fun clearProgress() {
+            activeTargetId = null
+            activeTargetName = null
+            activeRouteNo = null
+            activeStopNames = emptyList()
+            lastDistanceMeters = null
+            lastRemainingStops = null
+            arrived = false
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -101,7 +120,7 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
     private var arrivalMessage: String = ""
     private val finishAfterAlertRunnable = Runnable {
         // 서비스가 끝난 뒤 남는 알림에는 동작 버튼을 두지 않는다 (서비스를 다시 깨우지 않도록).
-        showAlertNotification("하차 정류장 도착", arrivalMessage, withStopActions = false)
+        showAlertNotification("곧 하차해주세요", arrivalMessage, withStopActions = false)
         stopAlarmAndService(keepAlertNotification = true)
     }
 
@@ -183,6 +202,10 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         activeTargetId = targetId
         activeTargetName = targetName
         activeRouteNo = routeNo
+        activeStopNames = stops.map { it.name }
+        lastDistanceMeters = null
+        lastRemainingStops = null
+        arrived = false
 
         ensureTts()
         requestLocationUpdates()
@@ -265,6 +288,8 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         }
         val accuracy = if (location.hasAccuracy()) location.accuracy else null
         val update = currentTracker.onLocation(location.latitude, location.longitude, accuracy) ?: return
+        lastDistanceMeters = update.distanceMeters
+        lastRemainingStops = update.remainingStops
 
         when (update.event) {
             AlightingAlarmTracker.Event.ARRIVED -> onArrived()
@@ -295,9 +320,11 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         Log.i(TAG, "하차 정류장 도착: $targetName")
         removeLocationUpdates()
         handler.removeCallbacks(timeoutRunnable)
+        arrived = true
+        lastRemainingStops = 0
 
-        arrivalMessage = "곧 ${targetName}에 도착해요. 내리실 준비를 하세요."
-        showAlertNotification("하차 정류장 도착", arrivalMessage, withStopActions = true)
+        arrivalMessage = "${targetName} 정류장에 거의 다 왔어요. 내리실 준비를 하세요."
+        showAlertNotification("곧 하차해주세요", arrivalMessage, withStopActions = true)
         updateTrackingNotification("$targetName 도착 알림을 울렸어요", force = true)
 
         vibrate(longArrayOf(0, 900, 400, 900, 400, 900, 400, 900, 400, 900))
@@ -326,9 +353,7 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         handler.removeCallbacksAndMessages(null)
         stopAlertOutputs()
         tracker = null
-        activeTargetId = null
-        activeTargetName = null
-        activeRouteNo = null
+        clearProgress()
         if (!keepAlertNotification) {
             NotificationManagerCompat.from(this).cancel(ALERT_NOTIFICATION_ID)
         }
@@ -367,9 +392,7 @@ class AlightingAlarmService : Service(), TextToSpeech.OnInitListener {
         }
         tts = null
         ttsReady = false
-        activeTargetId = null
-        activeTargetName = null
-        activeRouteNo = null
+        clearProgress()
         super.onDestroy()
     }
 
