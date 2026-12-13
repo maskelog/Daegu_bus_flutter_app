@@ -23,6 +23,8 @@
 | [topics/alighting-alarm.md](topics/alighting-alarm.md) | 하차 알람 — 노선도에서 내릴 정류장 선택, 위치 포그라운드 서비스, 판정 규칙, 에뮬레이터 GPX 테스트 |
 | [topics/commute-trip.md](topics/commute-trip.md) | 출퇴근 즐겨찾기와 출발·도착으로 찾기 — 근처 정류장 묶음, 공통 노선·방향 판정, 홈 카드 |
 
+| [topics/precision-bus.md](topics/precision-bus.md) | 전국 초정밀 버스 API, 지도 마커 및 대구 BIS 폴백 |
+
 ## 시간순 로그
 
 - [devlog.md](devlog.md) — append-only 개발 일지. "언제 무엇을 왜 했나"의 기록.

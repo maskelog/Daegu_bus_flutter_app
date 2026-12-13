@@ -3,9 +3,11 @@
 
 <head>
     <meta charset="utf-8">
+    <!-- Keep the registered WebView origin, but never request cleartext CDN scripts or tiles. -->
+    <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <title>Kakao Map</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <link rel="dns-prefetch" href="//dapi.kakao.com">
+    <link rel="dns-prefetch" href="https://dapi.kakao.com">
     <link rel="preconnect" href="https://dapi.kakao.com">
     <style>
         /* 기본 스타일 */
@@ -340,9 +342,7 @@
 
 <body>
     <div id="map"></div>
-    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=YOUR_KAKAO_API_KEY&libraries=services"
-        onload="if(window.sendMessageToFlutter){sendMessageToFlutter('mapLoaded', {})} else {window.__kakaoLoaded__=true;}"
-        onerror="console.error('카카오맵 스크립트 로드 실패')"></script>
+    <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=YOUR_KAKAO_API_KEY&amp;libraries=services&amp;autoload=false"></script>
     <script>
         // 전역 변수 선언
         var map;
@@ -742,9 +742,13 @@
             markers.push(marker);
         }
 
-        function addBusMarker(lat, lng, busNumber, routeId) {
+        function addBusMarker(lat, lng, busNumber, routeId, source) {
+            var busLabel = String(busNumber || routeId || 'BUS').substring(0, 4)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            var busColor = source === 'DAEGU_ACCUBUS' ? '#5146BC' :
+                (source === 'KLID_GNSS' || source === true) ? '#087F8C' : '#FF9800';
             var position = new kakao.maps.LatLng(lat, lng);
-            var busSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#FF9800" stroke="#FFFFFF" stroke-width="3"/><rect x="8" y="10" width="20" height="12" rx="2" fill="white"/><rect x="10" y="12" width="3" height="2" fill="#FF9800"/><rect x="16" y="12" width="3" height="2" fill="#FF9800"/><rect x="23" y="12" width="3" height="2" fill="#FF9800"/><circle cx="12" cy="25" r="1.5" fill="#333"/><circle cx="24" cy="25" r="1.5" fill="#333"/><text x="18" y="31" text-anchor="middle" fill="white" font-size="9" font-weight="bold">${(busNumber || routeId || 'BUS').substring(0, 4)}</text></svg>`;
+            var busSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="${busColor}" stroke="#FFFFFF" stroke-width="3"/><rect x="8" y="10" width="20" height="12" rx="2" fill="white"/><rect x="10" y="12" width="3" height="2" fill="${busColor}"/><rect x="16" y="12" width="3" height="2" fill="${busColor}"/><rect x="23" y="12" width="3" height="2" fill="${busColor}"/><circle cx="12" cy="25" r="1.5" fill="#333"/><circle cx="24" cy="25" r="1.5" fill="#333"/><text x="18" y="31" text-anchor="middle" fill="white" font-size="9" font-weight="bold">${busLabel}</text></svg>`;
             var marker = new kakao.maps.Marker({
                 position: position,
                 image: createSafeSVGMarker(busSvg, new kakao.maps.Size(36, 36), new kakao.maps.Point(18, 18))
@@ -798,6 +802,79 @@
 
         function clearMarkers() { markers.forEach(m => m.setMap(null)); markers = []; _snapQueue = []; _stationMarkerRefs = {}; }
         function clearBusMarkers() { busMarkers.forEach(m => m.setMap(null)); busMarkers = []; }
+
+        // ── 초정밀 버스: 선택한 노선의 차량을 도로 점을 따라 부드럽게 이동 ──
+        var precisionBuses = {};
+        var precisionRaf = null;
+        function _precisionImage(label) {
+            var text = String(label || '').slice(-4)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            var c = '#5146BC';
+            var svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="20" r="17" fill="${c}" stroke="#FFFFFF" stroke-width="3"/><rect x="12" y="10" width="20" height="13" rx="3" fill="white"/><rect x="14" y="12" width="16" height="5" rx="1" fill="${c}"/><circle cx="16" cy="25" r="1.8" fill="white"/><circle cx="28" cy="25" r="1.8" fill="white"/><rect x="5" y="33" width="34" height="10" rx="5" fill="white" stroke="${c}" stroke-width="1.5"/><text x="22" y="41" text-anchor="middle" fill="${c}" font-size="8.5" font-weight="bold">${text}</text></svg>`;
+            return createSafeSVGMarker(svg, new kakao.maps.Size(44, 44), new kakao.maps.Point(22, 20));
+        }
+        // 받은 도로 점을 차량별 대기열에 쌓고, 남은 양을 다음 갱신 간격(+여유)에 걸쳐
+        // 소진하도록 속도를 맞춘다. 갱신이 조금 늦어도 멈추지 않고, 빨라도 튀지 않는다.
+        function setPrecisionBuses(json, durationMs) {
+            if (!map) return;
+            var list;
+            try { list = JSON.parse(json); } catch (e) { return; }
+            var seen = {};
+            var interval = Math.max(1000, durationMs || 5000);
+            list.forEach(function(b) {
+                seen[b.id] = true;
+                var e = precisionBuses[b.id];
+                if (!e) {
+                    var marker = new kakao.maps.Marker({
+                        position: new kakao.maps.LatLng(b.lat, b.lng),
+                        image: _precisionImage(b.label),
+                        zIndex: 6
+                    });
+                    marker.setMap(map);
+                    precisionBuses[b.id] = { marker: marker, pos: [b.lat, b.lng], queue: [], rate: 0, interval: interval };
+                    return;
+                }
+                e.interval = interval;
+                if (b.path && b.path.length > 0) {
+                    // 대기열이 너무 밀리면(백그라운드 등) 오래된 점은 건너뛴다.
+                    e.queue = e.queue.concat(b.path);
+                    if (e.queue.length > 400) e.queue = e.queue.slice(e.queue.length - 400);
+                } else if (e.queue.length === 0) {
+                    var far = Math.abs(e.pos[0] - b.lat) + Math.abs(e.pos[1] - b.lng) > 0.0005;
+                    if (far) { e.pos = [b.lat, b.lng]; e.marker.setPosition(new kakao.maps.LatLng(b.lat, b.lng)); }
+                }
+                // 점/ms: 남은 점을 갱신 간격의 1.3배 동안 쓰도록
+                e.rate = e.queue.length / (e.interval * 1.3);
+            });
+            Object.keys(precisionBuses).forEach(function(id) {
+                if (!seen[id]) { precisionBuses[id].marker.setMap(null); delete precisionBuses[id]; }
+            });
+            if (precisionRaf === null) { precisionLastTs = null; precisionRaf = requestAnimationFrame(_animatePrecision); }
+        }
+        var precisionLastTs = null;
+        function _animatePrecision(ts) {
+            var dt = precisionLastTs === null ? 16 : Math.min(ts - precisionLastTs, 250);
+            precisionLastTs = ts;
+            var moving = false;
+            Object.keys(precisionBuses).forEach(function(id) {
+                var e = precisionBuses[id];
+                if (e.queue.length === 0) return;
+                moving = true;
+                e.carry = (e.carry || 0) + dt * Math.max(e.rate, 1 / 400);
+                while (e.carry >= 1 && e.queue.length > 1) { e.pos = e.queue.shift(); e.carry -= 1; }
+                var next = e.queue[0];
+                var r = Math.min(e.carry, 1);
+                var p = [e.pos[0] + (next[0] - e.pos[0]) * r, e.pos[1] + (next[1] - e.pos[1]) * r];
+                if (e.queue.length === 1 && e.carry >= 1) { e.pos = e.queue.shift(); e.carry = 0; p = e.pos; }
+                e.marker.setPosition(new kakao.maps.LatLng(p[0], p[1]));
+            });
+            precisionRaf = moving ? requestAnimationFrame(_animatePrecision) : null;
+            if (!moving) precisionLastTs = null;
+        }
+        function clearPrecisionBuses() {
+            Object.keys(precisionBuses).forEach(function(id) { precisionBuses[id].marker.setMap(null); });
+            precisionBuses = {};
+        }
         function moveToLocation(lat, lng, level) {
             var center = new kakao.maps.LatLng(lat, lng);
             if (level) { map.setLevel(level, { animate: false }); }
@@ -814,11 +891,6 @@
             } catch (e) {
                 console.warn('[kakao_map] sendMessageToFlutter error: ' + e);
             }
-        }
-
-        // Kakao SDK가 먼저 로드되었고, 브리지가 늦게 준비되는 경우 대비
-        if (window.__kakaoLoaded__ && window.mapEvent) {
-            sendMessageToFlutter('mapLoaded', {});
         }
 
         // Flutter에서 호출할 전역 함수들
@@ -846,6 +918,26 @@
         window.clearBusMarkers = clearBusMarkers;
         window.moveToLocation = moveToLocation;
         window.updateStationBusInfo = updateStationBusInfo;
+
+        // Bootstrap success does not mean that the map constructors are ready.
+        function mapLoadFailed() {
+            sendMessageToFlutter('mapError', { error: '카카오 지도 SDK를 불러오지 못했어요.' });
+        }
+        try {
+            if (!window.kakao || !kakao.maps || typeof kakao.maps.load !== 'function') {
+                mapLoadFailed();
+            } else {
+                kakao.maps.load(function () {
+                    if (typeof kakao.maps.Map !== 'function' || typeof kakao.maps.LatLng !== 'function') {
+                        mapLoadFailed();
+                        return;
+                    }
+                    sendMessageToFlutter('mapLoaded', {});
+                });
+            }
+        } catch (_) {
+            mapLoadFailed();
+        }
     </script>
 </body>
 

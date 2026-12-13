@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:geolocator/geolocator.dart';
@@ -8,6 +9,8 @@ import 'dart:convert';
 import 'dart:math';
 import '../services/api_service.dart';
 import '../services/bus_api_service.dart';
+import '../services/accubus_service.dart';
+import '../services/precision_bus_positions.dart';
 import '../models/bus_stop.dart';
 import '../models/route_station.dart';
 import '../models/bus_arrival.dart';
@@ -15,6 +18,7 @@ import '../models/bus_info.dart';
 import 'map_widgets.dart';
 import '../utils/debouncer.dart';
 import '../widgets/home_search_bar.dart';
+import '../widgets/daegu_sample_button.dart';
 
 const String _kakaoJsApiKeyFromDefine = String.fromEnvironment(
   'KAKAO_JS_API_KEY',
@@ -140,6 +144,10 @@ class StationMapActionCard extends StatelessWidget {
 
 class MapScreen extends StatefulWidget {
   final String? routeId;
+
+  /// The stop row already fetched this sample; this view must not poll again.
+  final BusPositionSnapshot? initialDaeguSample;
+  final DateTime Function()? sampleClock;
   final List<RouteStation>? routeStations;
   final List<BusStop>? initialNearbyStations; // 홈화면에서 전달받은 주변 정류장
   final double bottomInset; // 하단 광고+네비게이션 높이 (버튼/축적도 겹침 방지)
@@ -151,6 +159,8 @@ class MapScreen extends StatefulWidget {
   const MapScreen({
     super.key,
     this.routeId,
+    this.initialDaeguSample,
+    this.sampleClock,
     this.routeStations,
     this.initialNearbyStations,
     this.bottomInset = 0.0,
@@ -247,9 +257,44 @@ class _MapScreenState extends State<MapScreen>
   List<BusStop> _nearbyStations = [];
   List<RouteStation> _routeStations = [];
   Timer? _busPositionTimer;
+  final _precisionBusPositions = PrecisionBusPositions();
+
+  /// 이 지도에 띄운 노선 하나의 초정밀 차량 (대구시 버스정보 웹의 "초정밀 버스")
+  PrecisionBusTracker? _precision;
+
+  /// 처음 차량을 받았을 때 한 번만 차량들이 보이게 지도를 맞춘다.
+  bool _precisionFitted = false;
+
+  /// 초정밀 차량이 한 대라도 보이면 기존 BIS 마커 대신 이것만 그린다.
+  bool get _precisionActive =>
+      _precision != null && _precision!.buses.isNotEmpty;
+  bool _busPositionLoading = false;
+  bool get _sampleOnly => widget.initialDaeguSample != null;
+  static const _example = kDebugMode &&
+      bool.fromEnvironment('PRECISION_BUS_DEBUG_FIXTURE');
+
+  // Only the separately gated debug replay uses a capture-relative clock.
+  DateTime get _positionTime => _example && _sampleOnly && widget.sampleClock != null
+      ? widget.sampleClock!()
+      : DateTime.now();
+
+  String get _manualLabel {
+    if (!_example || !_sampleOnly) return '대구 초정밀 · 일부 차량';
+    final stamp = _manual.buses.first.observedAt;
+    if (stamp == null) return '623 · 기록 재생 (실시간 아님)';
+    final kst = stamp.toUtc().add(const Duration(hours: 9));
+    final time = kst.toIso8601String().substring(0, 19).replaceAll('T', ' ');
+    return '623 · 기록 재생 (실시간 아님)\n$time KST';
+  }
+
+  BusPositionSnapshot _standard = BusPositionSnapshot.empty;
+  BusPositionSnapshot _manual = BusPositionSnapshot.empty;
+  Timer? _expiryTimer;
   Timer? _searchThrottleTimer;
-  Timer? _kakaoInitFallbackTimer;
+  Timer? _mapLoadTimeout;
   bool _kakaoSdkLoaded = false;
+  bool _mapInitRequested = false;
+  int _webViewGeneration = 0;
   final Debouncer _mapSearchDebouncer =
       Debouncer(delay: const Duration(milliseconds: 350));
   final Map<String, Future<List<BusStop>>> _nearbyInFlight = {};
@@ -294,6 +339,7 @@ class _MapScreenState extends State<MapScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _manual = widget.initialDaeguSample ?? BusPositionSnapshot.empty;
     debugPrint('[mapInit] MapScreen initState');
     _initializeMap();
   }
@@ -307,9 +353,11 @@ class _MapScreenState extends State<MapScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _isAppVisible = true;
+      if (_mapInitialized && widget.routeId != null) _paintBusPositions();
       if (widget.routeId != null && _mapReady && _busPositionTimer == null) {
         _startBusPositionTracking();
       }
+      if (_mapInitialized) _precision?.start();
       return;
     }
 
@@ -319,6 +367,7 @@ class _MapScreenState extends State<MapScreen>
       _isAppVisible = false;
       _busPositionTimer?.cancel();
       _busPositionTimer = null;
+      _precision?.stop();
       _clearRuntimeCaches();
     }
   }
@@ -364,6 +413,7 @@ class _MapScreenState extends State<MapScreen>
     try {
       // 1. HTML 로드 (assets, 빠름)
       await _loadHtmlTemplate();
+      if (!mounted) return;
       debugPrint('[$initTrace] HTML 템플릿 로드 완료');
 
       // 2. WebView 즉시 시작 → Kakao SDK 다운로드가 GPS 취득과 병렬로 진행됨
@@ -381,6 +431,13 @@ class _MapScreenState extends State<MapScreen>
           widget.initialNearbyStations!.isNotEmpty) {
         _nearbyStations = widget.initialNearbyStations!;
         debugPrint('[$initTrace] 홈화면 주변 정류장 ${_nearbyStations.length}개 사용');
+      }
+
+      if (_sampleOnly) {
+        // No phone GPS, station search or additional location requests.
+        _gpsReady = true;
+        _tryInitializeKakaoMap();
+        return;
       }
 
       // 4. 마지막 위치만 빠르게 읽고, 지도 초기화는 GPS 실시간 취득을 기다리지 않음
@@ -528,6 +585,52 @@ class _MapScreenState extends State<MapScreen>
               onMoveToCurrent: _moveToCurrentLocation,
               bottomInset: widget.bottomInset,
             ),
+          if (_mapInitialized && widget.routeId != null)
+            Positioned(
+              left: 68,
+              right: 12,
+              top: 4,
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (!_sampleOnly && _precisionBusPositions.canSample(widget.routeId))
+                      DaeguSampleButton(
+                        positions: _precisionBusPositions,
+                        routeId: widget.routeId!,
+                        onSample: (sample) {
+                          _manual = sample;
+                          _paintBusPositions();
+                        },
+                      ),
+                    if (_manual.buses.isNotEmpty)
+                      Chip(
+                        avatar: const Icon(Icons.gps_fixed, size: 16, color: Color(0xFF5146BC)),
+                        label: Text(_manualLabel),
+                      ),
+                    if (_sampleOnly && _manual.buses.isEmpty)
+                      const Chip(
+                        label: Text('위치 표시 시간이 끝났습니다'),
+                      ),
+                    if (_precisionActive)
+                      Chip(
+                        avatar: const Icon(Icons.gps_fixed, size: 16, color: Color(0xFF5146BC)),
+                        label: Text('초정밀 ${_precision!.buses.length}대 · 실시간'),
+                      )
+                    else if (_standard.buses.isNotEmpty)
+                      Chip(
+                        avatar: Icon(Icons.directions_bus, size: 16, color:
+                          switch (_standard.source) {
+                            BusPositionSource.city => const Color(0xFF5146BC),
+                            BusPositionSource.national => const Color(0xFF087F8C),
+                            _ => const Color(0xFFFF9800),
+                          }),
+                        label: Text(_standard.source.label),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (_actionStation != null) _buildStationActionCard(context),
           // push로 열린 경우(탭 임베드가 아님)에만 자체 뒤로가기 버튼 표시
           if (widget.onShowStationOnHome == null)
@@ -616,10 +719,18 @@ class _MapScreenState extends State<MapScreen>
   void _initializeWebView() {
     final webTrace = 'webview_${DateTime.now().millisecondsSinceEpoch}';
     debugPrint('[$webTrace] WebView 초기화 시작');
+    final generation = ++_webViewGeneration;
+    bool active() => mounted && generation == _webViewGeneration && _errorMessage == null;
+    _mapReady = _kakaoSdkLoaded = _gpsReady = false;
+    _mapInitRequested = _mapInitialized = _locationMarkerPlaced = false;
+    _mapLoadTimeout?.cancel();
+    _mapLoadTimeout = Timer(const Duration(seconds: 20), () {
+      if (active() && !_mapInitialized) _showMapLoadError();
+    });
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setOnConsoleMessage((JavaScriptConsoleMessage msg) {
-        debugPrint('WebView console: ${msg.message}');
+        if (msg.level == JavaScriptLogLevel.error) debugPrint('[$webTrace] WebView 스크립트 오류');
       })
       ..setNavigationDelegate(
         NavigationDelegate(
@@ -628,17 +739,18 @@ class _MapScreenState extends State<MapScreen>
           },
           onPageFinished: (String url) {
             debugPrint('[$webTrace] 페이지 로드 완료: $url');
-            _onMapReady();
+            if (active()) _onMapReady();
           },
           onWebResourceError: (WebResourceError error) {
             debugPrint(
-                '[$webTrace] WebView 오류: code=${error.errorCode}, type=${error.errorType}, description=${error.description}');
+                '[$webTrace] WebView 오류: code=${error.errorCode}, type=${error.errorType}');
           },
         ),
       )
       ..addJavaScriptChannel(
         'mapEvent',
         onMessageReceived: (JavaScriptMessage message) {
+          if (!active()) return;
           debugPrint(
               '지도 이벤트 수신(trace=${_lastMapTraceId ?? 'N/A'}): ${message.message}');
           _handleMapEvent(message.message);
@@ -646,52 +758,57 @@ class _MapScreenState extends State<MapScreen>
       );
 
     debugPrint('[$webTrace] HTML 콘텐츠 로드 중...');
-    // baseUrl 설정: null origin(data: URL) 대신 localhost로 로드하여
-    // 카카오 개발자 콘솔에 등록된 도메인(http://localhost)과 일치시킴
+    // 로컬 HTML의 등록된 출처만 유지. HTML의 CSP가 외부 리소스 요청을 HTTPS로 승격한다.
     _webViewController.loadHtmlString(
       _htmlContent!,
       baseUrl: 'http://localhost',
     );
   }
 
-  void _onMapReady() {
-    debugPrint('지도 준비 완료 이벤트 수신');
+  void _showMapLoadError() {
+    _mapLoadTimeout?.cancel();
+    if (!mounted) return;
+    _busPositionTimer?.cancel();
+    _searchThrottleTimer?.cancel();
+    _expiryTimer?.cancel();
     setState(() {
-      _mapReady = true;
+      _mapInitialized = _mapReady = false;
+      _errorMessage = '카카오 지도를 불러오지 못했어요. 네트워크 연결을 확인하고 다시 시도해 주세요.';
     });
+  }
 
-    _kakaoInitFallbackTimer?.cancel();
-    _kakaoInitFallbackTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted && !_kakaoSdkLoaded) {
-        debugPrint('[kakaoFallback] mapLoaded 미수신 → fallback initMap 실행');
-        _onKakaoSdkLoaded();
-      }
-    });
-
-    if (widget.routeId != null) {
-      _startBusPositionTracking();
-    }
-
-    // DOM 준비 → GPS+SDK 둘 다 ready면 즉시 initMap
+  void _onMapReady() {
+    _mapReady = true;
     _tryInitializeKakaoMap();
   }
 
-  // Kakao SDK 로드 완료(mapLoaded) 또는 fallback 타이머에서 호출
-  void _onKakaoSdkLoaded() {
-    if (_kakaoSdkLoaded) return;
-    _kakaoSdkLoaded = true;
-    _kakaoInitFallbackTimer?.cancel();
-
-    // GPS도 준비됐으면 즉시 initMap, 아직이면 GPS 완료 시 _tryInitializeKakaoMap에서 처리
-    _tryInitializeKakaoMap();
-  }
-
-  // 좌표 기준 + SDK + DOM 세 조건 모두 충족 시 initMap 실행
+  // SDK 콜백과 페이지 완료 이벤트의 순서는 서로 바뀔 수 있다.
   void _tryInitializeKakaoMap() {
-    if (!_mapReady || !_kakaoSdkLoaded || !_gpsReady) return;
+    if (!mounted || _errorMessage != null || _mapInitRequested ||
+        !_mapReady || !_kakaoSdkLoaded || !_gpsReady) {
+      return;
+    }
+    _mapInitRequested = true;
+    final first = _sampleOnly ? _manual.visibleAt(_positionTime).buses.firstOrNull : null;
+    final lat = first?.latitude ?? _currentPosition?.latitude ?? _defaultMapLat;
+    final lng = first?.longitude ?? _currentPosition?.longitude ?? _defaultMapLng;
+    _initializedWithFallbackPosition = _currentPosition == null;
+    final generation = _webViewGeneration;
+    unawaited(_webViewController.runJavaScript('initMap($lat, $lng, 3);').catchError((Object _) {
+      if (mounted && generation == _webViewGeneration) _showMapLoadError();
+    }));
+  }
 
-    _initializeKakaoMap();
-
+  // 지도 객체 생성 확인 후에만 마커를 표시한다.
+  void _onMapCreated() {
+    if (!_mapInitRequested || _mapInitialized) return;
+    _mapLoadTimeout?.cancel();
+    setState(() => _mapInitialized = true);
+    if (_sampleOnly) {
+      _paintBusPositions(fitSample: true);
+      return;
+    }
+    _startBusPositionTracking();
     _searchThrottleTimer?.cancel();
     _searchThrottleTimer = Timer(const Duration(milliseconds: 1000), () {
       if (!mounted) return;
@@ -699,23 +816,6 @@ class _MapScreenState extends State<MapScreen>
       _addMarkers();
       _scheduleNearbySearch(visibleOnly: false, isAuto: true);
     });
-  }
-
-  void _initializeKakaoMap() {
-    if (!_mapReady) return;
-
-    if (_mapInitialized) return;
-
-    final lat = _currentPosition?.latitude ?? _defaultMapLat;
-    final lng = _currentPosition?.longitude ?? _defaultMapLng;
-    _initializedWithFallbackPosition = _currentPosition == null;
-
-    _webViewController.runJavaScript('initMap($lat, $lng, 3);');
-    if (mounted) {
-      setState(() {
-        _mapInitialized = true;
-      });
-    }
   }
 
   void _scheduleNearbySearch({
@@ -1009,6 +1109,7 @@ class _MapScreenState extends State<MapScreen>
       final eventData = (data['data'] is Map)
           ? Map<String, dynamic>.from(data['data'] as Map)
           : const <String, dynamic>{};
+      if (_sampleOnly && type != 'mapLoaded' && type != 'mapReady' && type != 'mapError') return;
       _lastMapTraceId = type?.toString();
 
       debugPrint('웹뷰 메시지 수신: $type, 데이터: $eventData');
@@ -1016,9 +1117,11 @@ class _MapScreenState extends State<MapScreen>
       switch (type) {
         case 'mapLoaded':
           debugPrint('카카오 SDK 로드 완료');
-          if (_mapReady) _onKakaoSdkLoaded();
+          _kakaoSdkLoaded = true;
+          _tryInitializeKakaoMap();
           break;
         case 'mapReady':
+          if (!_mapInitRequested || _mapInitialized) return;
           debugPrint('지도 초기화 완료 → relayout 및 인셋 적용');
           // map 객체가 생성된 시점이므로 adjustMapInset(relayout 포함) 또는 relayout 단독 호출
           if (widget.bottomInset > 0) {
@@ -1027,6 +1130,7 @@ class _MapScreenState extends State<MapScreen>
           } else {
             _webViewController.runJavaScript('if(map) map.relayout();');
           }
+          _onMapCreated();
           break;
         case 'zoomChanged':
           final lvl = eventData['level'];
@@ -1061,11 +1165,7 @@ class _MapScreenState extends State<MapScreen>
           }
           break;
         case 'mapError':
-          final error = eventData['error'];
-          debugPrint('지도 오류: $error');
-          setState(() {
-            _errorMessage = '지도 로드 오류: $error';
-          });
+          _showMapLoadError();
           break;
         case 'mapClick':
           _hasUserInteractedWithMap = true;
@@ -1344,6 +1444,7 @@ class _MapScreenState extends State<MapScreen>
     String? traceId,
     bool shouldMoveCamera = true,
   }) async {
+    if (_sampleOnly) return;
     final requestId = ++_nearbyRequestSequence;
     final normalizedLat = double.tryParse(lat.toStringAsFixed(6)) ?? lat;
     final normalizedLng = double.tryParse(lng.toStringAsFixed(6)) ?? lng;
@@ -1763,68 +1864,145 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _startBusPositionTracking() {
-    if (widget.routeId == null) return;
-
-    // 90초마다 버스 위치 업데이트 (부하 더욱 감소)
+    if (_sampleOnly) return;
+    if (widget.routeId == null || !_mapInitialized || !_isAppVisible) return;
+    _precision ??= PrecisionBusTracker(widget.routeId!)
+      ..addListener(_paintPrecisionBuses);
+    _precision!.start();
     _busPositionTimer?.cancel();
-    _busPositionTimer = Timer.periodic(const Duration(seconds: 90), (timer) {
-      _updateBusPositions();
-    });
+    unawaited(_pollStandard());
+  }
 
-    // 초기 버스 위치 로드
-    _updateBusPositions();
+  Future<void> _pollStandard() async {
+    if (_busPositionLoading) return;
+    await _updateBusPositions();
+    if (!mounted || !_isAppVisible || !_mapInitialized || widget.routeId == null) return;
+    _busPositionTimer?.cancel();
+    // Only the regular feed determines its cadence. Manual data is never polled.
+    _busPositionTimer = Timer(_standard.interval, _pollStandard);
   }
 
   Future<void> _updateBusPositions() async {
-    if (widget.routeId == null || !_mapReady) return;
-
+    final routeId = widget.routeId;
+    if (!mounted || routeId == null || !_mapInitialized || !_isAppVisible ||
+        ModalRoute.of(context)?.isCurrent == false || _busPositionLoading) {
+      return;
+    }
+    _busPositionLoading = true;
     try {
-      final busApiService = BusApiService();
-      final positionData =
-          await busApiService.getBusPositionInfo(widget.routeId!);
-
-      if (positionData != null) {
-        _addBusMarkers(positionData);
+      final snapshot = await _precisionBusPositions.load(
+        routeId, BusApiService().getBusPositionInfo,
+      );
+      if (!mounted || !_mapInitialized || !_isAppVisible ||
+          widget.routeId != routeId || ModalRoute.of(context)?.isCurrent == false) {
+        return;
       }
-    } catch (e) {
-      debugPrint('버스 위치 업데이트 오류: $e');
+      _standard = snapshot;
+      _paintBusPositions();
+    } finally {
+      _busPositionLoading = false;
     }
   }
 
-  void _addBusMarkers(Map<String, dynamic> positionData) {
-    if (!_mapReady) return;
-
-    // 기존 버스 마커 제거
-    _webViewController.runJavaScript('clearBusMarkers();');
-
-    // 새로운 버스 마커 추가
-    if (positionData.containsKey('buses') && positionData['buses'] is List) {
-      final buses = positionData['buses'] as List;
-
-      for (final bus in buses) {
-        if (bus is Map<String, dynamic> &&
-            bus.containsKey('latitude') &&
-            bus.containsKey('longitude')) {
-          final lat = double.tryParse(bus['latitude'].toString());
-          final lng = double.tryParse(bus['longitude'].toString());
-          final busNumber = bus['busNumber'] ?? widget.routeId;
-
-          if (lat != null && lng != null) {
-            _webViewController.runJavaScript(
-              'addBusMarker($lat, $lng, ${_toJsString(busNumber)}, ${_toJsString(widget.routeId)});',
-            );
-          }
+  // Local expiry removes old observations without fetching a new sample.
+  void _paintBusPositions({bool fitSample = false}) {
+    final id = widget.routeId;
+    if (!mounted || !_mapInitialized || id == null) return;
+    _expiryTimer?.cancel();
+    final now = _positionTime;
+    setState(() {
+      _manual = _manual.visibleAt(now);
+      _standard = _standard.visibleAt(now);
+    });
+    DateTime? earliest;
+    final script = StringBuffer('clearBusMarkers();');
+    for (final layer in [if (!_precisionActive) _standard, _manual]) {
+      for (final bus in layer.buses) {
+        final expiry = bus.expiresAt;
+        if (expiry != null && (earliest == null || expiry.isBefore(earliest))) {
+          earliest = expiry;
         }
+        script.write(
+          'addBusMarker(${bus.latitude}, ${bus.longitude}, '
+          '${jsonEncode(bus.label)}, ${jsonEncode(id)}, ${jsonEncode(layer.source.wire)});',
+        );
       }
     }
+    if (fitSample && _manual.buses.length > 1) {
+      script.write('(function(){const bounds=new kakao.maps.LatLngBounds();');
+      for (final point in _manual.buses) {
+        script.write('bounds.extend(new kakao.maps.LatLng('
+            '${point.latitude},${point.longitude}));');
+      }
+      script.write('map.setBounds(bounds,96,48,64,48);})();');
+    }
+    if (earliest != null) {
+      _expiryTimer = Timer(earliest.difference(now), _paintBusPositions);
+    }
+    unawaited(_webViewController.runJavaScript(script.toString()).catchError((Object _) {
+      if (!mounted) return;
+      setState(() {
+        _manual = BusPositionSnapshot.empty;
+        _standard = BusPositionSnapshot.empty;
+      });
+    }));
+  }
+
+  /// 초정밀 차량을 지도에 그린다. 지난 갱신 뒤로 지나간 도로 점들을 갱신 간격 동안
+  /// 따라가게 해서 시 웹처럼 버스가 도로 위를 미끄러지듯 움직인다.
+  void _paintPrecisionBuses() {
+    final tracker = _precision;
+    if (!mounted || !_mapInitialized || tracker == null) return;
+    final buses = tracker.buses;
+    final payload = [
+      for (final bus in buses)
+        {
+          'id': bus.crfId,
+          'label': bus.vehicleNo,
+          'lat': bus.fix.latitude,
+          'lng': bus.fix.longitude,
+          'speed': bus.fix.speedKmh,
+          'path': _thin(bus.recentPath, 80)
+              .map((p) => [p.latitude, p.longitude])
+              .toList(),
+        },
+    ];
+    final duration = tracker.interval.inMilliseconds;
+    final script = StringBuffer(
+        'setPrecisionBuses(${jsonEncode(jsonEncode(payload))}, $duration);');
+    if (!_precisionFitted && buses.isNotEmpty && !_hasUserInteractedWithMap) {
+      _precisionFitted = true;
+      script.write('(function(){const b=new kakao.maps.LatLngBounds();');
+      for (final bus in buses) {
+        script.write('b.extend(new kakao.maps.LatLng(${bus.fix.latitude},${bus.fix.longitude}));');
+      }
+      script.write('map.setBounds(b,120,60,140,60);})();');
+    }
+    unawaited(_webViewController
+        .runJavaScript(script.toString())
+        .catchError((Object _) {}));
+    // 초정밀이 켜지거나 꺼지면 기존 BIS 마커도 다시 그린다.
+    _paintBusPositions();
+  }
+
+  static List<AccubusPoint> _thin(List<AccubusPoint> points, int max) {
+    if (points.length <= max) return points;
+    final step = points.length / max;
+    return [
+      for (var i = 0; i < max - 1; i++) points[(i * step).floor()],
+      points.last,
+    ];
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _precision?.removeListener(_paintPrecisionBuses);
+    _precision?.dispose();
     _busPositionTimer?.cancel();
+    _expiryTimer?.cancel();
     _searchThrottleTimer?.cancel();
-    _kakaoInitFallbackTimer?.cancel();
+    _mapLoadTimeout?.cancel();
     _mapSearchDebouncer.dispose();
     _clearRuntimeCaches();
     super.dispose();
