@@ -876,7 +876,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildAlarmTab() {
-    return const AlarmScreen();
+    return AlarmScreen(isVisible: _tabController.index == 3);
   }
 
   // Material 3 Expressive Floating Navigation Item

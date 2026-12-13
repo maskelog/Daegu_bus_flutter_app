@@ -1,4 +1,7 @@
 import 'package:daegu_bus_app/models/commute_trip.dart';
+import 'package:daegu_bus_app/models/bus_arrival.dart';
+import 'package:daegu_bus_app/models/bus_info.dart';
+import 'package:daegu_bus_app/services/trip_search_service.dart';
 import 'package:daegu_bus_app/models/route_station.dart';
 import 'package:daegu_bus_app/utils/commute_trip_store.dart';
 import 'package:daegu_bus_app/utils/trip_planner.dart';
@@ -6,19 +9,56 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 List<RouteStation> route(List<String> ids) => [
-      for (var i = 0; i < ids.length; i++)
-        RouteStation(
-          stationId: ids[i],
-          stationName: '정류장${ids[i]}',
-          sequenceNo: i + 1,
-        ),
-    ];
+  for (var i = 0; i < ids.length; i++)
+    RouteStation(
+      stationId: ids[i],
+      stationName: '정류장${ids[i]}',
+      sequenceNo: i + 1,
+    ),
+];
 
 const origin = TripStop(id: '20069', stationId: '7001001700', name: '반월당');
-const destination =
-    TripStop(id: '09059', stationId: '7011004000', name: '동대구역복합환승센터앞');
+const destination = TripStop(
+  id: '09059',
+  stationId: '7011004000',
+  name: '동대구역복합환승센터앞',
+);
 
 void main() {
+  test('same route number at another stop or direction does not win', () {
+    final trip = CommuteTrip(
+      slot: CommuteSlot.work,
+      origin: origin,
+      destination: destination,
+      boardingRoutes: const [
+        CommuteBoardingRoute(routeId: 'valid', stop: origin),
+      ],
+    );
+    final restored = CommuteTrip.fromJson(trip.toJson())!;
+    BusArrival bus(String routeId, String eta) => BusArrival(
+      routeId: routeId,
+      routeNo: '623',
+      busInfoList: [
+        BusInfo(
+          busNumber: '623',
+          currentStation: '테스트',
+          remainingStops: '0',
+          estimatedTime: eta,
+        ),
+      ],
+    );
+    final result = TripSearchService.selectBoardingArrivals(
+      restored.boardingRoutes,
+      [
+        (arrival: bus('other-direction', '1분'), stop: origin),
+        (arrival: bus('valid', '2분'), stop: destination),
+        (arrival: bus('valid', '7분'), stop: origin),
+      ],
+    );
+    expect(result.single.arrival.getFirstArrivalMinutes(), 7);
+    expect(result.single.stop.sameAs(origin), isTrue);
+  });
+
   group('commonRouteNos', () {
     test('출발 순서를 지키고 공백과 중복을 정리한다', () {
       expect(
@@ -81,17 +121,25 @@ void main() {
   test('distanceMeters: 길 건너편 정도 거리를 미터로 계산한다', () {
     // 위도 0.000365도 ≈ 40.6m
     final meters = TripPlanner.distanceMeters(
-        35.87753531777345, 128.62992386690667, 35.87790, 128.62992386690667);
+      35.87753531777345,
+      128.62992386690667,
+      35.87790,
+      128.62992386690667,
+    );
     expect(meters, closeTo(40.6, 1.0));
     expect(TripPlanner.distanceMeters(35.8, 128.6, 35.8, 128.6), 0);
   });
 
   group('CommuteSlot', () {
     test('오전은 출근, 오후는 퇴근을 먼저 권한다', () {
-      expect(CommuteSlot.suggestedAt(DateTime(2026, 12, 11, 7, 40)),
-          CommuteSlot.work);
-      expect(CommuteSlot.suggestedAt(DateTime(2026, 12, 11, 18, 5)),
-          CommuteSlot.home);
+      expect(
+        CommuteSlot.suggestedAt(DateTime(2026, 12, 11, 7, 40)),
+        CommuteSlot.work,
+      );
+      expect(
+        CommuteSlot.suggestedAt(DateTime(2026, 12, 11, 18, 5)),
+        CommuteSlot.home,
+      );
     });
   });
 
@@ -99,27 +147,31 @@ void main() {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
     test('칸마다 저장하고 다시 읽는다', () async {
-      await CommuteTripStore.save(const CommuteTrip(
-        slot: CommuteSlot.work,
-        origin: origin,
-        destination: destination,
-        routeNos: ['156', '650'],
-        preferredRouteNo: '156',
-        boardingStops: [
-          TripStop(
-            id: '20070',
-            stationId: '7001011800',
-            name: '반월당역(1번출구)2',
-            latitude: 35.8625,
-            longitude: 128.5929,
-          ),
-        ],
-      ));
-      await CommuteTripStore.save(const CommuteTrip(
-        slot: CommuteSlot.home,
-        origin: destination,
-        destination: origin,
-      ));
+      await CommuteTripStore.save(
+        const CommuteTrip(
+          slot: CommuteSlot.work,
+          origin: origin,
+          destination: destination,
+          routeNos: ['156', '650'],
+          preferredRouteNo: '156',
+          boardingStops: [
+            TripStop(
+              id: '20070',
+              stationId: '7001011800',
+              name: '반월당역(1번출구)2',
+              latitude: 35.8625,
+              longitude: 128.5929,
+            ),
+          ],
+        ),
+      );
+      await CommuteTripStore.save(
+        const CommuteTrip(
+          slot: CommuteSlot.home,
+          origin: destination,
+          destination: origin,
+        ),
+      );
 
       final trips = await CommuteTripStore.load();
       expect(trips.keys, containsAll(CommuteSlot.values));
@@ -142,11 +194,13 @@ void main() {
       });
       expect(await CommuteTripStore.load(), isEmpty);
 
-      await CommuteTripStore.save(const CommuteTrip(
-        slot: CommuteSlot.work,
-        origin: origin,
-        destination: destination,
-      ));
+      await CommuteTripStore.save(
+        const CommuteTrip(
+          slot: CommuteSlot.work,
+          origin: origin,
+          destination: destination,
+        ),
+      );
       await CommuteTripStore.remove(CommuteSlot.work);
       expect(await CommuteTripStore.load(), isEmpty);
     });

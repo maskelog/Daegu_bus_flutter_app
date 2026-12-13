@@ -37,9 +37,7 @@ class HolidayService {
 
   Future<List<DateTime>> fetchHolidays(int year, int month) async {
     final yearHolidays = await _loadYear(year);
-    return yearHolidays
-        .where((d) => d.month == month)
-        .toList(growable: false);
+    return yearHolidays.where((d) => d.month == month).toList(growable: false);
   }
 
   Future<List<DateTime>> _loadYear(int year) {
@@ -69,7 +67,8 @@ class HolidayService {
 
     // 2. CDN (직전 실패 후 30분 안에는 건너뜀)
     final lastFailure = _lastFailureAt[year];
-    final skipCdn = lastFailure != null &&
+    final skipCdn =
+        lastFailure != null &&
         DateTime.now().difference(lastFailure) < _failureRetryAfter;
     if (!skipCdn) {
       final fromCdn = await _tryLoadCdn(year);
@@ -100,10 +99,7 @@ class HolidayService {
     // 5. 최후 fallback: 양력 고정 + 음력 계산 공휴일을 반환.
     // 결과는 메모리에 캐시하지 않는다 — 다음 호출에서 재시도
     // (_lastFailureAt이 30분 과호출을 막는다)
-    logMessage(
-      '❌ 공휴일 데이터 로드 실패: $year — 계산된 공휴일로 대체',
-      level: LogLevel.error,
-    );
+    logMessage('❌ 공휴일 데이터 로드 실패: $year — 계산된 공휴일로 대체', level: LogLevel.error);
     return fallbackHolidaysForYear(year);
   }
 
@@ -114,7 +110,7 @@ class HolidayService {
   ///
   /// 규칙 요약 — 대체공휴일이 생기는 조건:
   /// - 설·추석 연휴: 연휴 중 하루가 일요일이거나 다른 공휴일과 겹칠 때
-  /// - 어린이날·부처님오신날·기독탄신일: 토·일 또는 다른 공휴일과 겹칠 때
+  /// - 어린이날·부처님오신날·기독탄신일·노동절·제헌절: 토·일 또는 다른 공휴일과 겹칠 때
   /// - 삼일절·광복절·개천절·한글날: 토·일과 겹칠 때
   /// - 신정·현충일: 대체공휴일 없음
   /// 대체일은 겹친 날(연휴는 연휴 끝) 이후 첫 번째 비공휴일 평일.
@@ -134,6 +130,7 @@ class HolidayService {
     final overlapRule = [
       DateTime(year, 5, 5), // 어린이날
       DateTime(year, 12, 25), // 기독탄신일
+      ..._restoredFixedHolidays(year),
       if (buddhaDay != null) buddhaDay,
     ];
     final seollalRun = _lunarRun(year, 1, 1); // 설날 연휴 (전날~다음날)
@@ -231,25 +228,36 @@ class HolidayService {
           .whereType<DateTime>()
           .toList(growable: false);
       final fetchedAt = prefs.getInt('holidays_cache_at_$year') ?? 0;
-      final isFresh = DateTime.now().millisecondsSinceEpoch - fetchedAt <
+      final isFresh =
+          DateTime.now().millisecondsSinceEpoch - fetchedAt <
           _cacheTtl.inMilliseconds;
-      return _PersistedHolidays(dates, isFresh);
+      return _PersistedHolidays(_withConfirmedHolidays(year, dates), isFresh);
     } catch (_) {
       return null;
     }
   }
 
   Future<void> _persist(
-      SharedPreferences prefs, int year, List<DateTime> dates) async {
+    SharedPreferences prefs,
+    int year,
+    List<DateTime> dates,
+  ) async {
     try {
-      final encoded = jsonEncode(dates
-          .map((d) => '${d.year.toString().padLeft(4, '0')}-'
-              '${d.month.toString().padLeft(2, '0')}-'
-              '${d.day.toString().padLeft(2, '0')}')
-          .toList());
+      final encoded = jsonEncode(
+        dates
+            .map(
+              (d) =>
+                  '${d.year.toString().padLeft(4, '0')}-'
+                  '${d.month.toString().padLeft(2, '0')}-'
+                  '${d.day.toString().padLeft(2, '0')}',
+            )
+            .toList(),
+      );
       await prefs.setString('holidays_cache_$year', encoded);
       await prefs.setInt(
-          'holidays_cache_at_$year', DateTime.now().millisecondsSinceEpoch);
+        'holidays_cache_at_$year',
+        DateTime.now().millisecondsSinceEpoch,
+      );
     } catch (e) {
       logMessage('⚠️ 공휴일 캐시 저장 실패: $e', level: LogLevel.warning);
     }
@@ -258,7 +266,7 @@ class HolidayService {
   Future<List<DateTime>?> _tryLoadAsset(int year) async {
     try {
       final raw = await rootBundle.loadString('assets/holidays/$year.json');
-      return _parse(raw);
+      return _parse(raw, year);
     } catch (_) {
       return null;
     }
@@ -267,10 +275,11 @@ class HolidayService {
   Future<List<DateTime>?> _tryLoadCdn(int year) async {
     try {
       final uri = Uri.parse('$_cdnBase/$year.json');
-      final response = await (_client?.get(uri) ?? http.get(uri))
-          .timeout(const Duration(seconds: 5));
+      final response = await (_client?.get(uri) ?? http.get(uri)).timeout(
+        const Duration(seconds: 5),
+      );
       if (response.statusCode == 200) {
-        final parsed = _parse(response.body);
+        final parsed = _parse(response.body, year);
         logMessage('✅ 공휴일 CDN 로드: $year (${parsed.length}일)');
         return parsed;
       }
@@ -285,23 +294,28 @@ class HolidayService {
     }
   }
 
-  /// 관공서 공휴일이 아닌데 월력요항 기반 데이터에 섞여 오는 이름들.
-  ///
-  /// - 제헌절: 2008년부터 공휴일이 아님 (2026·2027 upstream 데이터에 잘못 포함)
-  /// - 노동절(근로자의 날): 관공서 공휴일이 아니고 버스도 평일 운행 —
-  ///   알람이 안 울려 지각하는 것보다 울리는 쪽이 안전하다.
-  ///   쉬는 사용자는 커스텀 예외 날짜로 직접 추가할 수 있다.
-  ///
-  /// "대체공휴일(제헌절)" 형태도 걸러지도록 부분 문자열로 매칭한다.
-  static const List<String> _nonPublicHolidayNames = ['제헌절', '노동절', '근로자의 날'];
+  // 인사혁신처: 2026년부터 노동절과 제헌절은 관공서 공휴일이다.
+  Iterable<DateTime> _restoredFixedHolidays(int year) => [
+    if (year >= 2026) DateTime(year, 5, 1),
+    if (year <= 2007 || year >= 2026) DateTime(year, 7, 17),
+  ];
+
+  // 출시 전 생성된 날짜 전용 캐시와 일부 CDN 응답에 빠진 확정 날짜를 복구한다.
+  List<DateTime> _withConfirmedHolidays(int year, Iterable<DateTime> dates) =>
+      <DateTime>{
+        ...dates,
+        ..._restoredFixedHolidays(year),
+        // 한국천문연구원 2027년 월력요항 확정 대체공휴일.
+        if (year == 2027) ...[DateTime(2027, 5, 3), DateTime(2027, 7, 19)],
+      }.toList()..sort();
 
   /// CDN·에셋 공통 포맷: {"yyyy-MM-dd": ["이름", ...], ...}
-  List<DateTime> _parse(String raw) {
+  List<DateTime> _parse(String raw, int year) {
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
     final dates = <DateTime>[];
     decoded.forEach((key, value) {
       final date = _parseDate(key);
-      if (date == null) return;
+      if (date == null || date.year != year) return;
 
       // 같은 날짜에 유효한 공휴일이 하나라도 겹치면 유지
       // (예: 어린이날+부처님오신날), 전부 비공휴일 이름이면 제외.
@@ -309,16 +323,19 @@ class HolidayService {
           ? value.map((e) => e.toString()).toList()
           : <String>[value.toString()];
       final allNonPublic =
-          names.isNotEmpty && names.every(_isNonPublicHoliday);
+          names.isNotEmpty &&
+          names.every((name) => _isNonPublicHoliday(name, year));
       if (allNonPublic) return;
 
       dates.add(date);
     });
-    return dates;
+    return _withConfirmedHolidays(year, dates);
   }
 
-  bool _isNonPublicHoliday(String name) =>
-      _nonPublicHolidayNames.any((blocked) => name.contains(blocked));
+  bool _isNonPublicHoliday(String name, int year) {
+    if (name.contains('제헌절')) return year >= 2008 && year < 2026;
+    return year < 2026 && (name.contains('노동절') || name.contains('근로자의 날'));
+  }
 
   DateTime? _parseDate(String key) {
     final parts = key.split('-');

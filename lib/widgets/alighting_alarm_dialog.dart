@@ -10,12 +10,16 @@ Future<AlightingAlarmOptions?> showAlightingAlarmDialog(
   BuildContext context, {
   required String stationName,
   String? routeNo,
+  AlightingAlarmOptions? initialOptions,
+  String confirmLabel = '알람 켜기',
 }) {
   return showDialog<AlightingAlarmOptions>(
     context: context,
     builder: (_) => _AlightingAlarmDialog(
       stationName: stationName,
       routeNo: routeNo,
+      initialOptions: initialOptions,
+      confirmLabel: confirmLabel,
     ),
   );
 }
@@ -37,16 +41,14 @@ void showAlightingStartResult(
       '$stationName ${radiusMeters}m 앞에서 알려드릴게요.',
     AlightingAlarmStartResult.startedWithoutNotification =>
       '알림 권한이 없어 진동과 음성으로만 알려드려요.',
-    AlightingAlarmStartResult.locationDenied =>
-      '위치 권한을 허용해야 하차 알람을 쓸 수 있어요.',
+    AlightingAlarmStartResult.locationDenied => '위치 권한을 허용해야 하차 알람을 쓸 수 있어요.',
     AlightingAlarmStartResult.locationPermanentlyDenied =>
       '설정에서 위치 권한을 허용해 주세요.',
     AlightingAlarmStartResult.locationServiceOff => '휴대폰 위치(GPS)를 켜 주세요.',
     AlightingAlarmStartResult.noCoordinates =>
       '이 정류장의 위치 정보가 없어 하차 알람을 켤 수 없어요.',
     AlightingAlarmStartResult.unsupported => '하차 알람은 Android에서만 지원해요.',
-    AlightingAlarmStartResult.failed =>
-      '하차 알람을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.',
+    AlightingAlarmStartResult.failed => '하차 알람을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.',
   };
   final SnackBarAction? action;
   if (result == AlightingAlarmStartResult.locationPermanentlyDenied) {
@@ -94,15 +96,25 @@ class _AlightingAlarmDialog extends StatefulWidget {
   final String stationName;
   final String? routeNo;
 
-  const _AlightingAlarmDialog({required this.stationName, this.routeNo});
+  final AlightingAlarmOptions? initialOptions;
+  final String confirmLabel;
+
+  const _AlightingAlarmDialog({
+    required this.stationName,
+    this.routeNo,
+    this.initialOptions,
+    required this.confirmLabel,
+  });
 
   @override
   State<_AlightingAlarmDialog> createState() => _AlightingAlarmDialogState();
 }
 
 class _AlightingAlarmDialogState extends State<_AlightingAlarmDialog> {
-  int _radius = AlightingAlarmPlan.defaultRadiusMeters;
-  bool _alarmSound = false;
+  late int _radius =
+      widget.initialOptions?.radiusMeters ??
+      AlightingAlarmPlan.defaultRadiusMeters;
+  late bool _alarmSound = widget.initialOptions?.alarmSound ?? false;
 
   static String _radiusHint(int radius) {
     if (radius <= 200) return '도착 직전에 알려요. 정류장 간격이 짧은 곳에 맞아요.';
@@ -114,8 +126,9 @@ class _AlightingAlarmDialogState extends State<_AlightingAlarmDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final routeLabel =
-        (widget.routeNo?.isNotEmpty ?? false) ? '${widget.routeNo}번 · ' : '';
+    final routeLabel = (widget.routeNo?.isNotEmpty ?? false)
+        ? '${widget.routeNo}번 · '
+        : '';
 
     return AlertDialog(
       icon: const Icon(Icons.notifications_active_rounded),
@@ -204,7 +217,7 @@ class _AlightingAlarmDialogState extends State<_AlightingAlarmDialog> {
               alarmSound: _alarmSound,
             ),
           ),
-          child: const Text('알람 켜기'),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

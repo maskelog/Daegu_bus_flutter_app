@@ -3,17 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/auto_alarm.dart';
 import '../models/bus_stop.dart';
 import '../models/commute_trip.dart';
+import '../models/favorite_bus.dart';
+import '../services/alarm/alarm_repository.dart';
 import '../services/alarm_service.dart';
 import '../services/alighting_alarm_service.dart';
 import '../services/api_service.dart';
 import '../services/trip_search_service.dart';
+import '../utils/alighting_alarm_plan.dart';
 import '../utils/boarding_alarm_actions.dart';
 import '../utils/commute_trip_store.dart';
 import '../widgets/alighting_alarm_dialog.dart';
 import '../widgets/route_number_badge.dart';
+import 'auto_alarm_edit_screen.dart';
 
 enum _Endpoint { origin, destination }
 
@@ -63,6 +69,7 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
   int _busSearchSeq = 0;
   AlightingAlarmStatus _alighting = AlightingAlarmStatus.inactive;
   final Set<String> _busyRouteIds = {};
+  bool _editingSchedule = false;
 
   @override
   void initState() {
@@ -209,6 +216,119 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
     );
   }
 
+  void _feedback(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openRecurringAlarm(TripRouteOption option) async {
+    final slot = widget.slot;
+    if (slot == null || _editingSchedule) return;
+    setState(() => _editingSchedule = true);
+    final alarmService = context.read<AlarmService>();
+    final repository = AlarmRepository();
+    try {
+      final stop = option.boardingStop;
+      final validStationId = RegExp(r'^7\d{9}$');
+      final stationId = validStationId.hasMatch(stop.stationId)
+          ? stop.stationId
+          : await ApiService.getStationIdFromBsId(stop.id);
+      if (!mounted) return;
+      if (stationId == null || !validStationId.hasMatch(stationId)) {
+        _feedback('승차 정류장 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      final matches = (await repository.loadAutoAlarms())
+          .where(
+            (alarm) =>
+                alarm.routeId == option.routeId &&
+                (alarm.stationId == stationId ||
+                    stop.ids.contains(alarm.stationId)) &&
+                alarm.isCommuteAlarm == (slot == CommuteSlot.work),
+          )
+          .toList();
+      if (!mounted) return;
+      AutoAlarm? existing;
+      if (matches.length == 1) {
+        existing = matches.single;
+      } else if (matches.length > 1) {
+        existing = await showDialog<AutoAlarm>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('편집할 반복 알람'),
+            children: [
+              for (final alarm in matches)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, alarm),
+                  child: Text(
+                    '${TimeOfDay(hour: alarm.hour, minute: alarm.minute).format(context)}'
+                    ' · ${alarm.isActive ? '켜짐' : '꺼짐'}',
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (!mounted || existing == null) return;
+      }
+
+      final result = await Navigator.of(context).push<AutoAlarm>(
+        MaterialPageRoute(
+          builder: (_) => AutoAlarmEditScreen(
+            autoAlarm: existing,
+            selectedFavoriteBus: FavoriteBus(
+              stationId: stationId,
+              stationName: stop.name,
+              routeId: option.routeId,
+              routeNo: option.routeNo,
+            ),
+            lockRoute: true,
+            initialExcludeHolidays: true,
+            initialIsCommuteAlarm: slot == CommuteSlot.work,
+          ),
+        ),
+      );
+      if (result == null) return;
+      if (!await repository.upsertAutoAlarm(result)) {
+        _feedback('반복 알람을 저장하지 못했어요. 다시 시도해 주세요.');
+        return;
+      }
+      await alarmService.updateAutoAlarms(await repository.loadAutoAlarms());
+      _feedback('${stop.name} · ${option.routeNo}번 반복 알람을 저장했어요.');
+    } catch (_) {
+      _feedback('반복 알람을 저장하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      if (mounted) setState(() => _editingSchedule = false);
+    }
+  }
+
+  String? get _alightingPreferencesKey {
+    final slot = widget.slot;
+    return slot == null ? null : 'commute_alighting_${slot.name}';
+  }
+
+  Future<AlightingAlarmOptions?> _readAlightingOptions() async {
+    final key = _alightingPreferencesKey;
+    if (key == null) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final radius = prefs.getInt('${key}_radius');
+    if (radius == null || !AlightingAlarmPlan.radiusOptions.contains(radius)) {
+      return null;
+    }
+    return AlightingAlarmOptions(
+      radiusMeters: radius,
+      alarmSound: prefs.getBool('${key}_sound') ?? false,
+    );
+  }
+
+  Future<void> _rememberAlightingOptions(AlightingAlarmOptions options) async {
+    final key = _alightingPreferencesKey;
+    if (key == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('${key}_sound', options.alarmSound);
+    await prefs.setInt('${key}_radius', options.radiusMeters);
+  }
+
   bool _isAlightingFor(TripRouteOption option) =>
       _alighting.active &&
       _alighting.targetStationId == option.leg.destination.stationId &&
@@ -216,45 +336,91 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
           _alighting.routeNo!.isEmpty ||
           _alighting.routeNo == option.routeNo);
 
-  Future<void> _toggleAlighting(TripRouteOption option) async {
-    if (_busyRouteIds.contains(option.routeId)) return;
-    if (_isAlightingFor(option)) {
-      setState(() => _busyRouteIds.add(option.routeId));
-      await AlightingAlarmService.stop();
+  Future<void> _toggleAlighting(
+    TripRouteOption option, {
+    bool configure = false,
+  }) async {
+    if (_busyRouteIds.isNotEmpty) return;
+    setState(() => _busyRouteIds.add(option.routeId));
+    try {
       await _refreshAlighting();
       if (!mounted) return;
-      setState(() => _busyRouteIds.remove(option.routeId));
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('하차 알람을 껐어요.')),
-      );
-      return;
-    }
+      if (configure) {
+        final initial = await _readAlightingOptions();
+        if (!mounted) return;
+        final chosen = await showAlightingAlarmDialog(
+          context,
+          stationName: option.leg.destination.stationName,
+          routeNo: option.routeNo,
+          initialOptions: initial,
+          confirmLabel: '저장',
+        );
+        if (chosen != null) {
+          await _rememberAlightingOptions(chosen);
+          _feedback('다음 탑승부터 새 하차 설정을 사용할게요.');
+        }
+        return;
+      }
+      if (_isAlightingFor(option)) {
+        await AlightingAlarmService.stop();
+        await _refreshAlighting();
+        _feedback(
+          _alighting.active ? '하차 알람을 끄지 못했어요. 다시 시도해 주세요.' : '하차 알람을 껐어요.',
+        );
+        return;
+      }
 
-    final destination = option.leg.destination;
-    final options = await showAlightingAlarmDialog(
-      context,
-      stationName: destination.stationName,
-      routeNo: option.routeNo,
-    );
-    if (options == null || !mounted) return;
-    setState(() => _busyRouteIds.add(option.routeId));
-    final result = await AlightingAlarmService.start(
-      target: destination,
-      routeStations: option.leg.stations,
-      routeNo: option.routeNo,
-      radiusMeters: options.radiusMeters,
-      alarmSound: options.alarmSound,
-    );
-    await _refreshAlighting();
-    if (!mounted) return;
-    setState(() => _busyRouteIds.remove(option.routeId));
-    showAlightingStartResult(
-      context,
-      result: result,
-      stationName: destination.stationName,
-      radiusMeters: options.radiusMeters,
-      onCancelled: _refreshAlighting,
-    );
+      final destination = option.leg.destination;
+      if (_alighting.active) {
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('하차 알람 바꾸기'),
+            content: Text('현재 하차 알람을 ${destination.stationName} 알람으로 바꿀까요?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('유지'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('바꾸기'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || replace != true) return;
+      }
+      var options = await _readAlightingOptions();
+      if (!mounted) return;
+      options ??= await showAlightingAlarmDialog(
+        context,
+        stationName: destination.stationName,
+        routeNo: option.routeNo,
+      );
+      if (options == null || !mounted) return;
+      final result = await AlightingAlarmService.start(
+        target: destination,
+        routeStations: option.leg.stations,
+        routeNo: option.routeNo,
+        radiusMeters: options.radiusMeters,
+        alarmSound: options.alarmSound,
+      );
+      if (isAlightingStarted(result)) await _rememberAlightingOptions(options);
+      await _refreshAlighting();
+      if (!mounted) return;
+      showAlightingStartResult(
+        context,
+        result: result,
+        stationName: destination.stationName,
+        radiusMeters: options.radiusMeters,
+        onCancelled: _refreshAlighting,
+      );
+    } catch (_) {
+      _feedback('하차 알람을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      if (mounted) setState(() => _busyRouteIds.remove(option.routeId));
+    }
   }
 
   // ---------------------------------------------------------------- 저장
@@ -271,25 +437,34 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
       routeNos: _result?.routeNos ?? const [],
       preferredRouteNo: _preferredRouteNo,
       boardingStops: _result?.boardingStops ?? const [],
+      boardingRoutes: [
+        for (final option in _result?.options ?? const <TripRouteOption>[])
+          CommuteBoardingRoute(
+            routeId: option.routeId,
+            stop: option.boardingStop,
+          ),
+      ],
     );
     await CommuteTripStore.save(trip);
     if (!mounted) return;
     HapticFeedback.lightImpact();
     final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop(true);
-    messenger?.showSnackBar(SnackBar(
-      content: Text(previous == null
-          ? '${slot.label}길로 저장했어요.'
-          : '${slot.label}길을 바꿨어요.'),
-      action: previous == null
-          ? null
-          : SnackBarAction(
-              label: '되돌리기',
-              onPressed: () => CommuteTripStore.save(previous),
-            ),
-      persist: false,
-      duration: const Duration(seconds: 5),
-    ));
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          previous == null ? '${slot.label}길로 저장했어요.' : '${slot.label}길을 바꿨어요.',
+        ),
+        action: previous == null
+            ? null
+            : SnackBarAction(
+                label: '되돌리기',
+                onPressed: () => CommuteTripStore.save(previous),
+              ),
+        persist: false,
+        duration: const Duration(seconds: 5),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------- 화면
@@ -297,8 +472,7 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
   @override
   Widget build(BuildContext context) {
     final slot = widget.slot;
-    final canSave =
-        _origin != null && _destination != null && _editing == null;
+    final canSave = _origin != null && _destination != null && _editing == null;
     return Scaffold(
       appBar: AppBar(
         title: Text(slot != null ? '${slot.label}길 설정' : '출발 · 도착으로 찾기'),
@@ -369,9 +543,7 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
         final stop = stops[hasQuery ? index : index - 1];
         return ListTile(
           leading: Icon(
-            stop.isFavorite
-                ? Icons.bookmark_rounded
-                : Icons.signpost_outlined,
+            stop.isFavorite ? Icons.bookmark_rounded : Icons.signpost_outlined,
             color: stop.isFavorite
                 ? Colors.amber
                 : theme.colorScheme.onSurfaceVariant,
@@ -391,7 +563,7 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
 
   Widget _buildResults() {
     final result = _result;
-    if (_searchingBuses && result == null) {
+    if (_searchingBuses) {
       return const _Message(
         icon: Icons.directions_bus_rounded,
         text: '두 정류장 사이 버스를 찾고 있어요…',
@@ -414,8 +586,8 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
         text: result.oppositeDirectionCount > 0
             ? '${result.oppositeRouteNos.take(3).join(', ')}번은 두 곳을 지나지만\n이 방향으로는 가지 않아요. 갈아타야 하는 구간일 수 있어요.'
             : result.noCommonRoute
-                ? '두 정류장 근처를 함께 지나는 버스가 없어요.\n갈아타야 하는 구간일 수 있어요.'
-                : '버스 정보를 불러오지 못했어요.\n아래로 당겨 다시 시도해 주세요.',
+            ? '두 정류장 근처를 함께 지나는 버스가 없어요.\n갈아타야 하는 구간일 수 있어요.'
+            : '버스 정보를 불러오지 못했어요.\n아래로 당겨 다시 시도해 주세요.',
       );
     } else {
       final alarmService = Provider.of<AlarmService>(context);
@@ -437,11 +609,22 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
             alightingOn: _isAlightingFor(option),
             alightingBusy: _busyRouteIds.contains(option.routeId),
             onTogglePreferred: () => setState(() {
-              _preferredRouteNo =
-                  _preferredRouteNo == option.routeNo ? null : option.routeNo;
+              _preferredRouteNo = _preferredRouteNo == option.routeNo
+                  ? null
+                  : option.routeNo;
             }),
             onBoarding: () => _toggleBoarding(option, hasBoarding),
             onAlighting: () => _toggleAlighting(option),
+            onRecurring: widget.slot == null || _editingSchedule
+                ? null
+                : () => _openRecurringAlarm(option),
+            onAlightingSettings:
+                widget.slot == null ||
+                    !AlightingAlarmService.isSupported ||
+                    _busyRouteIds.isNotEmpty
+                ? null
+                : () => _toggleAlighting(option, configure: true),
+            commuteSlot: widget.slot,
           );
         },
       );
@@ -481,7 +664,8 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
             : Row(
                 children: [
                   for (final s in CommuteSlot.values) ...[
-                    if (s != CommuteSlot.values.first) const SizedBox(width: 10),
+                    if (s != CommuteSlot.values.first)
+                      const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () => _save(s),
@@ -501,9 +685,9 @@ class _TripPlannerScreenState extends State<TripPlannerScreen> {
 }
 
 IconData _slotIcon(CommuteSlot slot) => switch (slot) {
-      CommuteSlot.work => Icons.work_outline_rounded,
-      CommuteSlot.home => Icons.home_outlined,
-    };
+  CommuteSlot.work => Icons.work_outline_rounded,
+  CommuteSlot.home => Icons.home_outlined,
+};
 
 /// 출발·도착 두 줄과 바꾸기 버튼. 고르는 중인 줄은 입력창이 된다.
 class _EndpointsCard extends StatelessWidget {
@@ -546,10 +730,17 @@ class _EndpointsCard extends StatelessWidget {
                   _row(context, _Endpoint.origin, origin, colorScheme.primary),
                   Padding(
                     padding: const EdgeInsets.only(left: 44),
-                    child: Divider(height: 1, color: colorScheme.outlineVariant),
+                    child: Divider(
+                      height: 1,
+                      color: colorScheme.outlineVariant,
+                    ),
                   ),
-                  _row(context, _Endpoint.destination, destination,
-                      colorScheme.error),
+                  _row(
+                    context,
+                    _Endpoint.destination,
+                    destination,
+                    colorScheme.error,
+                  ),
                 ],
               ),
             ),
@@ -580,10 +771,7 @@ class _EndpointsCard extends StatelessWidget {
       child: Container(
         width: 12,
         height: 12,
-        decoration: BoxDecoration(
-          color: dotColor,
-          shape: BoxShape.circle,
-        ),
+        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
       ),
     );
 
@@ -651,7 +839,9 @@ class _EndpointsCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: stop == null ? FontWeight.w400 : FontWeight.w700,
+                    fontWeight: stop == null
+                        ? FontWeight.w400
+                        : FontWeight.w700,
                     color: stop == null
                         ? theme.colorScheme.onSurfaceVariant
                         : theme.colorScheme.onSurface,
@@ -676,6 +866,9 @@ class _RouteOptionCard extends StatelessWidget {
   final VoidCallback onTogglePreferred;
   final VoidCallback onBoarding;
   final VoidCallback onAlighting;
+  final VoidCallback? onRecurring;
+  final VoidCallback? onAlightingSettings;
+  final CommuteSlot? commuteSlot;
 
   const _RouteOptionCard({
     required this.option,
@@ -686,6 +879,9 @@ class _RouteOptionCard extends StatelessWidget {
     required this.onTogglePreferred,
     required this.onBoarding,
     required this.onAlighting,
+    required this.onRecurring,
+    required this.onAlightingSettings,
+    required this.commuteSlot,
   });
 
   @override
@@ -774,7 +970,9 @@ class _RouteOptionCard extends StatelessWidget {
                 onPressed: onTogglePreferred,
                 icon: Icon(
                   preferred ? Icons.star_rounded : Icons.star_outline_rounded,
-                  color: preferred ? Colors.amber : colorScheme.onSurfaceVariant,
+                  color: preferred
+                      ? Colors.amber
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
@@ -786,7 +984,9 @@ class _RouteOptionCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _AlarmButton(
-                    label: boardingOn ? '승차 알람 끄기' : '승차 알람',
+                    label: boardingOn
+                        ? '승차 알람 끄기'
+                        : (commuteSlot == null ? '승차 알람' : '이번 버스 알람'),
                     icon: Icons.notifications_active_outlined,
                     on: boardingOn,
                     onPressed: onBoarding,
@@ -795,7 +995,9 @@ class _RouteOptionCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _AlarmButton(
-                    label: alightingOn ? '하차 알람 끄기' : '하차 알람',
+                    label: alightingOn
+                        ? '하차 알람 끄기'
+                        : (commuteSlot == null ? '하차 알람' : '탑승 · 하차 알람'),
                     icon: Icons.directions_walk_rounded,
                     on: alightingOn,
                     busy: alightingBusy,
@@ -807,6 +1009,24 @@ class _RouteOptionCard extends StatelessWidget {
               ],
             ),
           ),
+          if (commuteSlot != null) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: onRecurring,
+                  icon: const Icon(Icons.event_repeat),
+                  label: Text('${commuteSlot!.label}길 반복 알람'),
+                ),
+                if (onAlightingSettings != null)
+                  TextButton(
+                    onPressed: onAlightingSettings,
+                    child: const Text('하차 설정'),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -52,8 +52,11 @@ class AlarmRepository {
         final data = jsonDecode(json);
         final alarm = alarm_model.AlarmData.fromJson(data);
         if (_isAlarmValid(alarm)) {
-          final key =
-              AlarmKeys.alarm(alarm.busNo, alarm.stationName, alarm.routeId);
+          final key = AlarmKeys.alarm(
+            alarm.busNo,
+            alarm.stationName,
+            alarm.routeId,
+          );
           result[key] = alarm;
         }
       } catch (e) {
@@ -69,12 +72,12 @@ class AlarmRepository {
     return difference.inMinutes > -5; // 5분 이상 지난 알람은 제외
   }
 
-  Future<void> saveActiveAlarms(
-      Iterable<alarm_model.AlarmData> alarms) async {
+  Future<void> saveActiveAlarms(Iterable<alarm_model.AlarmData> alarms) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final List<String> encoded =
-          alarms.map((alarm) => jsonEncode(alarm.toJson())).toList();
+      final List<String> encoded = alarms
+          .map((alarm) => jsonEncode(alarm.toJson()))
+          .toList();
       await prefs.setStringList('alarms', encoded);
       logMessage('✅ 알람 저장 완료: ${encoded.length}개');
     } catch (e) {
@@ -123,6 +126,32 @@ class AlarmRepository {
     return result;
   }
 
+  /// 편집한 자동 알람만 교체하고 그 밖의 예약 항목은 그대로 둔다.
+  Future<bool> upsertAutoAlarm(AutoAlarm alarm) async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = prefs.getStringList('auto_alarms') ?? <String>[];
+    final replacement = jsonEncode(alarm.toJson());
+    final updated = <String>[];
+    var replaced = false;
+    for (final entry in values) {
+      Object? id;
+      try {
+        final value = jsonDecode(entry);
+        if (value is Map) id = value['id'];
+      } on FormatException {
+        // 이 작업과 무관한 레거시 레코드는 그대로 보존한다.
+      }
+      if (id?.toString() == alarm.id) {
+        if (!replaced) updated.add(replacement);
+        replaced = true;
+      } else {
+        updated.add(entry);
+      }
+    }
+    if (!replaced) updated.add(replacement);
+    return prefs.setStringList('auto_alarms', updated);
+  }
+
   /// 구버전(비결정적 alarmId) 네이티브 알람 정리를 1회만 수행하기 위한 플래그.
   /// 최초 호출에서만 true를 돌려주고 플래그를 기록한다.
   Future<bool> shouldCleanLegacyAlarmIds() async {
@@ -148,9 +177,12 @@ class AlarmRepository {
     try {
       final prefs = await SharedPreferences.getInstance();
       final formatted = dates
-          .map((d) => '${d.year.toString().padLeft(4, '0')}-'
-              '${d.month.toString().padLeft(2, '0')}-'
-              '${d.day.toString().padLeft(2, '0')}')
+          .map(
+            (d) =>
+                '${d.year.toString().padLeft(4, '0')}-'
+                '${d.month.toString().padLeft(2, '0')}-'
+                '${d.day.toString().padLeft(2, '0')}',
+          )
           .toSet()
           .toList();
       await prefs.setString('excluded_dates', jsonEncode(formatted));

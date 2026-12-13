@@ -45,6 +45,7 @@ object AutoAlarmScheduleCalculator {
         minute: Int,
         repeatDays: IntArray,
         excludedDates: Set<String> = emptySet(),
+        excludeHolidays: Boolean = excludedDates.isNotEmpty(),
     ): Long? {
         if (repeatDays.isEmpty()) return null
 
@@ -60,8 +61,9 @@ object AutoAlarmScheduleCalculator {
             }
             val mappedDay = mapCalendarDayToAlarmDay(candidate.get(Calendar.DAY_OF_WEEK))
             if (!repeatDays.contains(mappedDay) || candidate.timeInMillis <= nowMillis) continue
-            if (excludedDates.isNotEmpty() &&
-                dateFormat.format(Date(candidate.timeInMillis)) in excludedDates
+            if (excludeHolidays && HolidayGate.shouldSkipDate(
+                    dateFormat.format(Date(candidate.timeInMillis)), excludeHolidays, excludedDates,
+                )
             ) continue
             return candidate.timeInMillis
         }
@@ -83,12 +85,14 @@ object AutoAlarmScheduleCalculator {
         minute: Int,
         repeatDays: IntArray,
         excludedDates: Set<String> = emptySet(),
+        excludeHolidays: Boolean = excludedDates.isNotEmpty(),
     ): Long? = findNextTargetTime(
         nowMillis = maxOf(nowMillis, deliveredTargetTimeMillis),
         hour = hour,
         minute = minute,
         repeatDays = repeatDays,
         excludedDates = excludedDates,
+        excludeHolidays = excludeHolidays,
     )
 
     /**

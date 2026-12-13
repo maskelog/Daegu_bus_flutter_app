@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../models/bus_arrival.dart';
 import '../models/bus_stop.dart';
 import '../models/commute_trip.dart';
 import '../screens/trip_planner_screen.dart';
@@ -39,7 +38,7 @@ class CommuteSection extends StatefulWidget {
 
 class _CommuteSectionState extends State<CommuteSection> {
   Map<CommuteSlot, CommuteTrip> _trips = const {};
-  final Map<CommuteSlot, List<BusArrival>> _arrivals = {};
+  final Map<CommuteSlot, List<CommuteArrival>> _arrivals = {};
   final Set<CommuteSlot> _loading = {};
   Timer? _ticker;
 
@@ -99,7 +98,8 @@ class _CommuteSectionState extends State<CommuteSection> {
       MaterialPageRoute(
         builder: (_) => TripPlannerScreen(
           slot: slot,
-          initialOrigin: trip?.origin ??
+          initialOrigin:
+              trip?.origin ??
               (nearest != null ? TripStop.fromBusStop(nearest) : null),
           initialDestination: trip?.destination,
           preferredRouteNo: trip?.preferredRouteNo,
@@ -142,18 +142,20 @@ class _CommuteSectionState extends State<CommuteSection> {
     await CommuteTripStore.remove(slot);
     await _load();
     if (!mounted || removed == null) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-      content: Text('${slot.label}길을 지웠어요.'),
-      action: SnackBarAction(
-        label: '되돌리기',
-        onPressed: () async {
-          await CommuteTripStore.save(removed);
-          if (mounted) _load();
-        },
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text('${slot.label}길을 지웠어요.'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () async {
+            await CommuteTripStore.save(removed);
+            if (mounted) _load();
+          },
+        ),
+        persist: false,
+        duration: const Duration(seconds: 5),
       ),
-      persist: false,
-      duration: const Duration(seconds: 5),
-    ));
+    );
   }
 
   @override
@@ -201,8 +203,10 @@ class _CommuteSectionState extends State<CommuteSection> {
               borderRadius: BorderRadius.circular(16),
               onTap: () => _open(),
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
                 child: Row(
                   children: [
                     Icon(Icons.alt_route_rounded, color: colorScheme.primary),
@@ -210,9 +214,8 @@ class _CommuteSectionState extends State<CommuteSection> {
                     Expanded(
                       child: Text(
                         '출발 · 도착 정류장으로 버스 찾기',
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                     Icon(
@@ -233,7 +236,7 @@ class _CommuteSectionState extends State<CommuteSection> {
 class _CommuteCard extends StatelessWidget {
   final CommuteSlot slot;
   final CommuteTrip? trip;
-  final List<BusArrival>? arrivals;
+  final List<CommuteArrival>? arrivals;
   final bool loading;
   final bool isNow;
   final VoidCallback onTap;
@@ -256,10 +259,12 @@ class _CommuteCard extends StatelessWidget {
     final trip = this.trip;
     final highlight = isNow && trip != null;
 
-    final background =
-        highlight ? colorScheme.primaryContainer : colorScheme.surfaceContainerLow;
-    final foreground =
-        highlight ? colorScheme.onPrimaryContainer : colorScheme.onSurface;
+    final background = highlight
+        ? colorScheme.primaryContainer
+        : colorScheme.surfaceContainerLow;
+    final foreground = highlight
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onSurface;
     final muted = highlight
         ? colorScheme.onPrimaryContainer.withAlpha(190)
         : colorScheme.onSurfaceVariant;
@@ -321,7 +326,11 @@ class _CommuteCard extends StatelessWidget {
         padding: const EdgeInsets.only(top: 8),
         child: Row(
           children: [
-            Icon(Icons.add_circle_outline_rounded, size: 18, color: colorScheme.primary),
+            Icon(
+              Icons.add_circle_outline_rounded,
+              size: 18,
+              color: colorScheme.primary,
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -406,7 +415,7 @@ class _CommuteCard extends StatelessWidget {
 /// 저장한 노선 중 곧 오는 버스 두 대 (자주 타는 버스가 있으면 먼저)
 class _NextBuses extends StatelessWidget {
   final CommuteTrip trip;
-  final List<BusArrival>? arrivals;
+  final List<CommuteArrival>? arrivals;
   final bool loading;
   final Color textColor;
   final Color mutedColor;
@@ -424,20 +433,29 @@ class _NextBuses extends StatelessWidget {
     final arrivals = this.arrivals;
     final style = Theme.of(context).textTheme.bodySmall;
     if (arrivals == null) {
-      return Text(loading ? '도착 정보 확인 중…' : '', style: style?.copyWith(color: mutedColor));
+      return Text(
+        loading ? '도착 정보 확인 중…' : '',
+        style: style?.copyWith(color: mutedColor),
+      );
     }
 
-    final upcoming = <({String routeNo, int minutes})>[];
-    for (final arrival in arrivals) {
+    final upcoming = <({String routeNo, int minutes, TripStop stop})>[];
+    for (final item in arrivals) {
+      final arrival = item.arrival;
       final bus = arrival.firstBus;
       if (bus == null || bus.isOutOfService) continue;
       final minutes = bus.getRemainingMinutes();
       if (minutes < 0) continue;
-      upcoming.add((routeNo: arrival.routeNo.trim(), minutes: minutes));
+      upcoming.add((
+        routeNo: arrival.routeNo.trim(),
+        minutes: minutes,
+        stop: item.stop,
+      ));
     }
     final preferred = trip.preferredRouteNo;
     upcoming.sort((a, b) {
-      if (preferred != null && (a.routeNo == preferred) != (b.routeNo == preferred)) {
+      if (preferred != null &&
+          (a.routeNo == preferred) != (b.routeNo == preferred)) {
         return a.routeNo == preferred ? -1 : 1;
       }
       return a.minutes.compareTo(b.minutes);
@@ -451,18 +469,31 @@ class _NextBuses extends StatelessWidget {
       runSpacing: 6,
       children: [
         for (final bus in upcoming.take(2))
-          Row(
+          Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              RouteNumberBadge(routeNo: bus.routeNo, compact: true),
-              const SizedBox(width: 4),
-              Text(
-                bus.minutes == 0 ? '곧 도착' : '${bus.minutes}분',
-                style: style?.copyWith(
-                  color: textColor,
-                  fontWeight: FontWeight.w800,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RouteNumberBadge(routeNo: bus.routeNo, compact: true),
+                  const SizedBox(width: 4),
+                  Text(
+                    bus.minutes == 0 ? '곧 도착' : '${bus.minutes}분',
+                    style: style?.copyWith(
+                      color: textColor,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
+              if (!bus.stop.sameAs(trip.origin))
+                Text(
+                  '${bus.stop.name}에서 승차',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style?.copyWith(color: mutedColor),
+                ),
             ],
           ),
       ],

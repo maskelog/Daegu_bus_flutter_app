@@ -497,13 +497,8 @@ class NotificationHandler(private val context: Context) {
      * "전"/"도착" 같은 상태 문자열도 BusAlertService의 alertOnArrivalOnly 판정과
      * 같은 이유로 시간 조건에서 제외한다.
      */
-    private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean {
-        val stops = busInfo.remainingStops.filter { it.isDigit() }.toIntOrNull()
-        val minutes = busInfo.getRemainingMinutes()
-        val isTimeBasedClose = busInfo.estimatedTime == "곧 도착" ||
-            (busInfo.estimatedTime.contains("분") && minutes in 0..3)
-        return (stops != null && stops in 1..2) || isTimeBasedClose
-    }
+    private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean =
+        AutoAlarmRuntimePolicy.isArrivalImminent(busInfo.remainingStops, busInfo.estimatedTime)
 
     private fun isVibrationEnabled(): Boolean {
         return try { context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.vibrate", true) } catch (e: Exception) { true }

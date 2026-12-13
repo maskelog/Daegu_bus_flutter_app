@@ -47,6 +47,8 @@ class TripRouteOption {
   }
 }
 
+typedef CommuteArrival = ({BusArrival arrival, TripStop stop});
+
 class TripSearchResult {
   final List<TripRouteOption> options;
 
@@ -64,9 +66,8 @@ class TripSearchResult {
 
   int get oppositeDirectionCount => oppositeRouteNos.length;
 
-  List<String> get routeNos => {
-        for (final option in options) option.routeNo,
-      }.toList();
+  List<String> get routeNos =>
+      {for (final option in options) option.routeNo}.toList();
 
   /// 실제로 타는 정류장들 (중복 없이, 결과 순서)
   List<TripStop> get boardingStops {
@@ -125,8 +126,8 @@ class TripSearchService {
       for (final stop in [...origins, ...destinations]) ...stop.ids,
     });
     List<String> routesOf(TripStop stop) => [
-          for (final id in stop.ids) ...?routeLists[id],
-        ];
+      for (final id in stop.ids) ...?routeLists[id],
+    ];
     final destinationRoutes = [
       for (final stop in destinations) ...routesOf(stop),
     ];
@@ -134,8 +135,10 @@ class TripSearchService {
     // 탈 수 있는 정류장마다 도착 쪽과 겹치는 노선
     final routeNosByOrigin = <TripStop, List<String>>{};
     for (final stop in origins) {
-      final common =
-          TripPlanner.commonRouteNos(routesOf(stop), destinationRoutes);
+      final common = TripPlanner.commonRouteNos(
+        routesOf(stop),
+        destinationRoutes,
+      );
       if (common.isNotEmpty) routeNosByOrigin[stop] = common;
     }
     if (routeNosByOrigin.isEmpty) {
@@ -150,12 +153,10 @@ class TripSearchService {
     };
 
     // (탈 정류장, 노선 ID) 후보: 도착 정보에 있으면 그 노선 ID, 없으면 노선 검색
-    final candidates = <({
-      TripStop stop,
-      String routeNo,
-      String routeId,
-      BusArrival? arrival,
-    })>[];
+    final candidates =
+        <
+          ({TripStop stop, String routeNo, String routeId, BusArrival? arrival})
+        >[];
     for (final entry in routeNosByOrigin.entries) {
       final arrivals = arrivalsByOrigin[entry.key] ?? const <BusArrival>[];
       for (final routeNo in entry.value) {
@@ -185,15 +186,17 @@ class TripSearchService {
     final checked = await Future.wait([
       for (final candidate in candidates)
         if (candidate.routeId.isNotEmpty)
-          _routeStations(candidate.routeId).then((stations) => (
-                candidate: candidate,
-                loaded: stations.isNotEmpty,
-                leg: TripPlanner.findLeg(
-                  stations,
-                  originIds: candidate.stop.ids,
-                  destinationIds: destinationIds,
-                ),
-              )),
+          _routeStations(candidate.routeId).then(
+            (stations) => (
+              candidate: candidate,
+              loaded: stations.isNotEmpty,
+              leg: TripPlanner.findLeg(
+                stations,
+                originIds: candidate.stop.ids,
+                destinationIds: destinationIds,
+              ),
+            ),
+          ),
     ]);
 
     // 같은 노선 ID는 한 번만: 고른 정류장 → 가까운 근처 정류장 순으로 먼저 맞는 것
@@ -203,19 +206,23 @@ class TripSearchService {
     for (final stop in origins) {
       for (final result in checked) {
         final candidate = result.candidate;
-        if (result.loaded) loadedRouteNos[candidate.routeId] = candidate.routeNo;
+        if (result.loaded) {
+          loadedRouteNos[candidate.routeId] = candidate.routeNo;
+        }
         final leg = result.leg;
         if (candidate.stop != stop || leg == null) continue;
         if (!usedRouteIds.add(candidate.routeId)) continue;
-        options.add(TripRouteOption(
-          routeNo: candidate.routeNo,
-          routeId: candidate.routeId,
-          leg: leg,
-          boardingStop: stop,
-          walkMeters: _distance(originAnchor, stop),
-          alightWalkMeters: alightWalk(leg),
-          arrival: candidate.arrival,
-        ));
+        options.add(
+          TripRouteOption(
+            routeNo: candidate.routeNo,
+            routeId: candidate.routeId,
+            leg: leg,
+            boardingStop: stop,
+            walkMeters: _distance(originAnchor, stop),
+            alightWalkMeters: alightWalk(leg),
+            arrival: candidate.arrival,
+          ),
+        );
       }
     }
     sortOptions(options);
@@ -283,29 +290,57 @@ class TripSearchService {
     return stop;
   }
 
-  /// 저장한 출퇴근길의 다음 버스들 (홈 카드용). 탈 정류장마다 도착 정보를 한 번씩 조회하고
-  /// 저장한 노선만 남긴다. 같은 노선이 여러 정류장에 있으면 먼저 오는 쪽.
-  static Future<List<BusArrival>> upcomingArrivals(CommuteTrip trip) async {
-    final wanted = trip.routeNos.toSet();
-    final perStop = await Future.wait(trip.arrivalStops.map(_arrivals));
-    final byRoute = <String, BusArrival>{};
-    for (final arrivals in perStop) {
-      for (final arrival in arrivals) {
-        final routeNo = arrival.routeNo.trim();
-        if (wanted.isNotEmpty && !wanted.contains(routeNo)) continue;
-        final existing = byRoute[routeNo];
-        if (existing == null ||
-            _minutes(arrival) < _minutes(existing)) {
-          byRoute[routeNo] = arrival;
-        }
+  /// 저장한 출퇴근길의 다음 버스들 (홈 카드용). 실제 승차 정류장과 노선 ID가 모두 맞아야 한다.
+  static Future<List<CommuteArrival>> upcomingArrivals(CommuteTrip trip) async {
+    if (trip.boardingRoutes.isEmpty) {
+      // 구버전 즐겨찾기는 노선 번호만 보고 다른 방향을 안내하지 않고 다시 검증한다.
+      final result = await search(trip.origin, trip.destination);
+      final wanted = trip.routeNos.toSet();
+      return [
+        for (final option in result.options)
+          if (option.arrival != null &&
+              (wanted.isEmpty || wanted.contains(option.routeNo)))
+            (arrival: option.arrival!, stop: option.boardingStop),
+      ];
+    }
+
+    final stops = <TripStop>[];
+    for (final route in trip.boardingRoutes) {
+      if (!stops.any(route.stop.sameAs)) stops.add(route.stop);
+    }
+    final perStop = await Future.wait(stops.map(_arrivals));
+    return selectBoardingArrivals(trip.boardingRoutes, [
+      for (var i = 0; i < stops.length; i++)
+        for (final arrival in perStop[i]) (arrival: arrival, stop: stops[i]),
+    ]);
+  }
+
+  static List<CommuteArrival> selectBoardingArrivals(
+    List<CommuteBoardingRoute> routes,
+    List<CommuteArrival> arrivals,
+  ) {
+    final byRoute = <String, CommuteArrival>{};
+    for (final item in arrivals) {
+      final routeId = item.arrival.routeId.trim();
+      if (!routes.any(
+        (route) => route.routeId == routeId && route.stop.sameAs(item.stop),
+      )) {
+        continue;
+      }
+      final existing = byRoute[routeId];
+      if (existing == null ||
+          _minutes(item.arrival) < _minutes(existing.arrival)) {
+        byRoute[routeId] = item;
       }
     }
     return byRoute.values.toList();
   }
 
   /// 자주 타는 버스가 맨 앞, 그다음 곧 오는 버스, 운행 정보 없는 노선은 정거장 수가 적은 순으로 뒤
-  static void sortOptions(List<TripRouteOption> options,
-      {String? preferredRouteNo}) {
+  static void sortOptions(
+    List<TripRouteOption> options, {
+    String? preferredRouteNo,
+  }) {
     options.sort((a, b) {
       if (preferredRouteNo != null) {
         final ap = a.routeNo == preferredRouteNo;
@@ -336,7 +371,11 @@ class TripSearchService {
       return 0;
     }
     return TripPlanner.distanceMeters(
-        a.latitude!, a.longitude!, b.latitude!, b.longitude!);
+      a.latitude!,
+      a.longitude!,
+      b.latitude!,
+      b.longitude!,
+    );
   }
 
   static Future<List<BusArrival>> _arrivals(TripStop stop) async {
@@ -368,10 +407,11 @@ class TripSearchService {
     if (cached != null) return cached;
     try {
       final data = await ApiService.getRouteStations(routeId);
-      final stations = data
-          .map((s) => RouteStation.fromJson(Map<String, dynamic>.from(s)))
-          .toList()
-        ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
+      final stations =
+          data
+              .map((s) => RouteStation.fromJson(Map<String, dynamic>.from(s)))
+              .toList()
+            ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
       if (stations.isNotEmpty) _routeStationsCache[routeId] = stations;
       return stations;
     } catch (_) {

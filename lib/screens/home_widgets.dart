@@ -8,8 +8,11 @@ import '../models/bus_arrival.dart';
 import '../models/bus_stop.dart';
 import '../models/favorite_bus.dart';
 import '../services/alarm_service.dart';
+import '../services/precision_bus_positions.dart';
 import '../utils/route_branding.dart';
+import '../widgets/daegu_sample_button.dart';
 import '../widgets/unified_bus_detail_widget.dart';
+import 'map_screen.dart';
 
 typedef BusColorResolver = Color Function(
   BuildContext context,
@@ -680,6 +683,7 @@ class HomeMainStationCard extends StatelessWidget {
   const HomeMainStationCard({
     super.key,
     required this.selectedStop,
+    this.precisionPositions,
     required this.isLoading,
     required this.errorMessage,
     required this.busArrivals,
@@ -693,6 +697,7 @@ class HomeMainStationCard extends StatelessWidget {
   });
 
   final BusStop? selectedStop;
+  final PrecisionBusPositions? precisionPositions;
   final bool isLoading;
   final String? errorMessage;
   final List<BusArrival> busArrivals;
@@ -707,6 +712,8 @@ class HomeMainStationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (selectedStop == null) return const SizedBox.shrink();
+    final positions = precisionPositions ?? PrecisionBusPositions();
+    final offered = <String>{};
     final colorScheme = Theme.of(context).colorScheme;
 
     return Card(
@@ -763,7 +770,7 @@ class HomeMainStationCard extends StatelessWidget {
             else
               Column(
                 children: busArrivals.map((arrival) {
-                  return HomeRouteItem(
+                  final row = HomeRouteItem(
                     arrival: arrival,
                     stationId: selectedStop?.stationId ?? selectedStop?.id ?? '',
                     stationName: selectedStop?.name ?? '',
@@ -771,6 +778,42 @@ class HomeMainStationCard extends StatelessWidget {
                     isFavoriteBus: isFavoriteBus,
                     onToggleFavorite: onToggleFavorite,
                     onAlarmTap: onAlarmTap,
+                  );
+                  // An arrival row is grouped by direction, but the sample is
+                  // route-wide. Offer it once, only for the verified route ID.
+                  final id = arrival.routeId.trim();
+                  if (arrival.firstBus == null ||
+                      arrival.routeNo.trim() != '623' ||
+                      !positions.canSample(id) ||
+                      !offered.add(id)) {
+                    return row;
+                  }
+                  return Column(
+                    key: ValueKey('sample-${selectedStop!.id}-$id'),
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      row,
+                      DaeguSampleButton(
+                        compact: true,
+                        positions: positions,
+                        routeId: id,
+                        onSample: (sample) {
+                          if (!context.mounted ||
+                              ModalRoute.of(context)?.isCurrent == false) {
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MapScreen(
+                                routeId: id,
+                                initialDaeguSample: sample,
+                                sampleClock: positions.now,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   );
                 }).toList(),
               ),

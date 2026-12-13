@@ -9,12 +9,18 @@ class AutoAlarmEditScreen extends StatefulWidget {
   final AutoAlarm? autoAlarm;
   final BusStop? selectedStation;
   final FavoriteBus? selectedFavoriteBus;
+  final bool lockRoute;
+  final bool initialExcludeHolidays;
+  final bool initialIsCommuteAlarm;
 
   const AutoAlarmEditScreen({
     super.key,
     this.autoAlarm,
     this.selectedStation,
     this.selectedFavoriteBus,
+    this.lockRoute = false,
+    this.initialExcludeHolidays = false,
+    this.initialIsCommuteAlarm = true,
   });
 
   @override
@@ -56,15 +62,20 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
       _useTTS = alarm.useTTS;
       _isCommuteAlarm = alarm.isCommuteAlarm;
       _selectedStation = BusStop(
-          id: alarm.stationId, name: alarm.stationName, isFavorite: false);
+        id: alarm.stationId,
+        name: alarm.stationName,
+        isFavorite: false,
+      );
       _selectedRouteId = alarm.routeId;
       _selectedRouteNo = alarm.routeNo;
-      _loadRouteOptions();
+      if (!widget.lockRoute) _loadRouteOptions();
     } else {
       final now = DateTime.now();
       _hour = now.hour;
       _minute = now.minute;
       _repeatDays = [1, 2, 3, 4, 5];
+      _excludeHolidays = widget.initialExcludeHolidays;
+      _isCommuteAlarm = widget.initialIsCommuteAlarm;
       if (widget.selectedFavoriteBus != null) {
         final favorite = widget.selectedFavoriteBus!;
         _selectedStation = BusStop(
@@ -77,7 +88,7 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         _routeOptions = [
           {'id': favorite.routeId, 'routeNo': favorite.routeNo},
         ];
-        _loadRouteOptions();
+        if (!widget.lockRoute) _loadRouteOptions();
       } else if (widget.selectedStation != null) {
         _selectedStation = widget.selectedStation;
         _loadRouteOptions();
@@ -106,7 +117,8 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         setState(() {
           _routeOptions = uniqueRoutes.values.toList();
           if (_routeOptions.isNotEmpty) {
-            final hasSelected = _selectedRouteId != null &&
+            final hasSelected =
+                _selectedRouteId != null &&
                 _routeOptions.any((route) => route['id'] == _selectedRouteId);
             if (!hasSelected) {
               final first = _routeOptions.first;
@@ -123,9 +135,8 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
           _routeOptions = [];
           _isLoadingRoutes = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('노선 정보를 불러오지 못했습니다')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('노선 정보를 불러오지 못했습니다')));
       }
     }
   }
@@ -141,21 +152,20 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
 
   void _saveAlarm() {
     if (_selectedStation == null || _selectedRouteId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('정류장과 노선을 모두 선택해주세요')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('정류장과 노선을 모두 선택해주세요')));
       return;
     }
 
     if (_repeatDays.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('반복 요일을 하나 이상 선택해주세요')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('반복 요일을 하나 이상 선택해주세요')));
       return;
     }
 
     final alarm = AutoAlarm(
-      id: widget.autoAlarm?.id ??
+      id:
+          widget.autoAlarm?.id ??
           DateTime.now().millisecondsSinceEpoch.toString(),
       routeNo: _selectedRouteNo!,
       stationName: _selectedStation!.name,
@@ -237,6 +247,11 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
 
             // 4) 추가 설정 카드
             _buildSettingsCard(theme, colorScheme),
+            if (widget.lockRoute)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('공휴일 제외를 켜면 설정에 등록한 휴무일도 건너뛰어요.'),
+              ),
             const SizedBox(height: 28),
 
             // 5) 알람 유형 선택 (출근/퇴근)
@@ -275,7 +290,11 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.directions_bus, size: 18, color: colorScheme.onPrimary),
+                Icon(
+                  Icons.directions_bus,
+                  size: 18,
+                  color: colorScheme.onPrimary,
+                ),
                 const SizedBox(width: 4),
                 Text(
                   _selectedRouteNo ?? '?',
@@ -343,10 +362,7 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
           _isCommuteAlarm
               ? '이어폰 연결 여부와 관계없이 스피커로 알림'
               : '이어폰 연결 시 TTS 알림, 미연결 시 진동',
-          style: TextStyle(
-            fontSize: 12,
-            color: colorScheme.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -419,10 +435,11 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
   /// 요일 선택 — 원형 토글 + 프리셋 칩
   Widget _buildDaySelector(ThemeData theme, ColorScheme colorScheme) {
     // 현재 프리셋 상태 확인
-    final isWeekdays = _repeatDays.length == 5 &&
+    final isWeekdays =
+        _repeatDays.length == 5 &&
         _repeatDays.every((d) => [1, 2, 3, 4, 5].contains(d));
-    final isWeekend = _repeatDays.length == 2 &&
-        _repeatDays.every((d) => [6, 7].contains(d));
+    final isWeekend =
+        _repeatDays.length == 2 && _repeatDays.every((d) => [6, 7].contains(d));
     final isEveryDay = _repeatDays.length == 7;
 
     return Column(
@@ -475,8 +492,8 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
                     color: isSelected
                         ? colorScheme.onPrimary
                         : isWeekendDay
-                            ? colorScheme.error
-                            : colorScheme.onSurfaceVariant,
+                        ? colorScheme.error
+                        : colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -487,25 +504,47 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         // 프리셋 칩
         Row(
           children: [
-            _buildPresetChip('평일', isWeekdays, () => _setPresetDays([1, 2, 3, 4, 5]), colorScheme),
+            _buildPresetChip(
+              '평일',
+              isWeekdays,
+              () => _setPresetDays([1, 2, 3, 4, 5]),
+              colorScheme,
+            ),
             const SizedBox(width: 8),
-            _buildPresetChip('주말', isWeekend, () => _setPresetDays([6, 7]), colorScheme),
+            _buildPresetChip(
+              '주말',
+              isWeekend,
+              () => _setPresetDays([6, 7]),
+              colorScheme,
+            ),
             const SizedBox(width: 8),
-            _buildPresetChip('매일', isEveryDay, () => _setPresetDays([1, 2, 3, 4, 5, 6, 7]), colorScheme),
+            _buildPresetChip(
+              '매일',
+              isEveryDay,
+              () => _setPresetDays([1, 2, 3, 4, 5, 6, 7]),
+              colorScheme,
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildPresetChip(String label, bool isActive, VoidCallback onTap, ColorScheme colorScheme) {
+  Widget _buildPresetChip(
+    String label,
+    bool isActive,
+    VoidCallback onTap,
+    ColorScheme colorScheme,
+  ) {
     return ActionChip(
       label: Text(
         label,
         style: TextStyle(
           fontSize: 13,
           fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-          color: isActive ? colorScheme.onSecondaryContainer : colorScheme.onSurfaceVariant,
+          color: isActive
+              ? colorScheme.onSecondaryContainer
+              : colorScheme.onSurfaceVariant,
         ),
       ),
       onPressed: onTap,
@@ -533,11 +572,10 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-          ),
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               // 공휴일 제외
@@ -647,23 +685,25 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
                   ),
                 ),
                 selected: isSelected,
-                onSelected: (_) => _selectRoute(route['id']!, route['routeNo']!),
+                onSelected: (_) =>
+                    _selectRoute(route['id']!, route['routeNo']!),
                 selectedColor: colorScheme.primaryContainer,
                 backgroundColor: colorScheme.surfaceContainerLow,
                 side: BorderSide(
-                  color: isSelected ? colorScheme.primary : colorScheme.outlineVariant,
+                  color: isSelected
+                      ? colorScheme.primary
+                      : colorScheme.outlineVariant,
                 ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               );
             }).toList(),
           )
         else
           Text(
             '노선 정보를 불러오는 중...',
-            style: TextStyle(
-              fontSize: 14,
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant),
           ),
       ],
     );
