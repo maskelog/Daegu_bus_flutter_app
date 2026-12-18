@@ -9,6 +9,7 @@ import '../models/bus_info.dart';
 import '../models/bus_stop.dart';
 import '../utils/bus_cache_manager.dart';
 import '../utils/dio_client.dart';
+import '../utils/precision_vehicle_id.dart';
 import '../main.dart' show logMessage, LogLevel;
 
 /// 버스 정류장 관련 API 서비스
@@ -327,9 +328,9 @@ class StationService {
         for (var arrivalData in arrList) {
           if (arrivalData is! Map<String, dynamic>) continue;
 
-          final String routeId = arrivalData['routeId'] ?? '';
+          final String routeId = arrivalData['routeId']?.toString() ?? '';
           final String routeNo = arrivalData['routeNo'] ?? routeData['routeNo'] ?? '';
-          final String direction = arrivalData['moveDir'] ?? '';
+          final String direction = arrivalData['moveDir']?.toString() ?? '';
           final String key = '$routeId-$direction';
 
           final arrState = arrivalData['arrState']?.toString() ?? '';
@@ -339,6 +340,7 @@ class StationService {
               busTCd3 == '1';
           final busInfo = BusInfo(
             busNumber: arrivalData['vhcNo2']?.toString() ?? '',
+            crfId: precisionVehicleId(arrivalData['crfId']),
             currentStation: arrivalData['bsNm']?.toString() ?? '정보 없음',
             remainingStops: (arrivalData['bsGap'] ?? 0).toString(),
             estimatedTime: arrState,

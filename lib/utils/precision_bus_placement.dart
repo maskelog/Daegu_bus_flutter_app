@@ -20,7 +20,8 @@ class PrecisionBusPlacement {
 /// 차량의 직전·다음 정류장 ID로 노선 정류장 목록 안의 자리를 찾는다.
 ///
 /// 같은 정류장이 양방향에 다 있으면(기·종점 등) 다음 정류장까지 맞는 쪽을 고른다.
-/// 직전 정류장을 못 찾으면 다음 정류장 바로 앞에 둔다. 둘 다 없으면 뺀다.
+/// 한쪽만 알려진 경우 유일한 정류장만 쓴다. 두 ID가 노선에서 서로 모순되거나
+/// 반복 구간을 구분할 수 없으면 추정하지 않는다. 지도상의 실측 위치는 별개다.
 List<PrecisionBusPlacement> placePrecisionBuses(
   List<RouteStation> stations,
   List<PrecisionBus> buses,
@@ -32,7 +33,9 @@ List<PrecisionBusPlacement> placePrecisionBuses(
     double? meters;
     if (index + 1 < stations.length) {
       final next = stations[index + 1];
-      if ((next.latitude ?? 0) != 0 && (next.longitude ?? 0) != 0) {
+      if (next.stationId == bus.fix.nextStopId &&
+          (next.latitude ?? 0) != 0 &&
+          (next.longitude ?? 0) != 0) {
         meters = TripPlanner.distanceMeters(
           bus.fix.latitude,
           bus.fix.longitude,
@@ -55,18 +58,23 @@ List<PrecisionBusPlacement> placePrecisionBuses(
 }
 
 int? _afterIndex(List<RouteStation> stations, String prevId, String nextId) {
-  int? fallback;
+  final prev = <int>[];
+  final next = <int>[];
+  final exact = <int>[];
   for (var i = 0; i < stations.length; i++) {
-    if (prevId.isEmpty || stations[i].stationId != prevId) continue;
-    final hasNext = i + 1 < stations.length;
-    if (hasNext && stations[i + 1].stationId == nextId) return i;
-    fallback ??= i;
-  }
-  if (fallback != null) return fallback;
-  if (nextId.isNotEmpty) {
-    for (var i = 1; i < stations.length; i++) {
-      if (stations[i].stationId == nextId) return i - 1;
+    if (prevId.isNotEmpty && stations[i].stationId == prevId) {
+      prev.add(i);
+      if (nextId.isNotEmpty &&
+          i + 1 < stations.length &&
+          stations[i + 1].stationId == nextId) {
+        exact.add(i);
+      }
     }
+    if (nextId.isNotEmpty && stations[i].stationId == nextId) next.add(i);
   }
+  if (exact.length == 1) return exact.single;
+  if (prev.isNotEmpty && next.isNotEmpty) return null;
+  if (prev.length == 1 && prev.single < stations.length - 1) return prev.single;
+  if (next.length == 1 && next.single > 0) return next.single - 1;
   return null;
 }

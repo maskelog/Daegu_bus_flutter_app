@@ -1,5 +1,11 @@
+import '../utils/precision_vehicle_id.dart';
+
 class BusInfo {
   final String busNumber;
+
+  /// BIS 차량 고유 식별자. 차량번호가 같아도 이 값을 대신할 수 없다.
+  final String? crfId;
+
   final String currentStation;
   final String remainingStops;
   final String estimatedTime;
@@ -9,6 +15,7 @@ class BusInfo {
 
   BusInfo({
     required this.busNumber,
+    this.crfId,
     required this.currentStation,
     required this.remainingStops,
     required this.estimatedTime,
@@ -28,6 +35,7 @@ class BusInfo {
 
     final String? busTCd2 = json['busTCd2']?.toString();
     return BusInfo(
+      crfId: precisionVehicleId(json['crfId']),
       busNumber: (json['busNumber'] ?? '').toString(),
       currentStation: (json['currentStation'] ?? '').toString(),
       remainingStops: (json['remainingStops'] ?? '0').toString(),
@@ -41,6 +49,7 @@ class BusInfo {
   Map<String, dynamic> toJson() {
     return {
       'busNumber': busNumber,
+      if (crfId != null) 'crfId': crfId,
       'currentStation': currentStation,
       'remainingStops': remainingStops,
       'estimatedTime': estimatedTime,
@@ -114,6 +123,7 @@ class BusInfo {
   }) {
     return BusInfo(
       busNumber: busNumber ?? this.busNumber,
+      crfId: crfId,
       currentStation: currentStation ?? this.currentStation,
       remainingStops: remainingStops ?? this.remainingStops,
       estimatedTime: estimatedTime ?? this.estimatedTime,
@@ -128,6 +138,7 @@ class BusInfo {
 
     return other is BusInfo &&
         other.busNumber == busNumber &&
+        other.crfId == crfId &&
         other.currentStation == currentStation &&
         other.remainingStops == remainingStops &&
         other.estimatedTime == estimatedTime &&
@@ -138,6 +149,7 @@ class BusInfo {
   @override
   int get hashCode {
     return busNumber.hashCode ^
+        crfId.hashCode ^
         currentStation.hashCode ^
         remainingStops.hashCode ^
         estimatedTime.hashCode ^

@@ -628,7 +628,7 @@
         }
 
         // 정류장 마커 실제 배치 (스냅된 좌표 사용, stationClick은 원본 DB 좌표 전달)
-        function _placeStationMarker(lat, lng, origLat, origLng, name, type, sequenceNo) {
+        function _placeStationMarker(lat, lng, origLat, origLng, name, type, sequenceNo, stationId) {
             console.log('[kakao_map] _placeStationMarker: ' + name + ' (' + lat + ', ' + lng + ')');
             var position = new kakao.maps.LatLng(lat, lng);
             var markerSvg, markerSize, markerOffset, color;
@@ -663,19 +663,19 @@
                 _ignoreNextMapClick = true;
                 setTimeout(function() { _ignoreNextMapClick = false; }, 300);
                 openInfoWindowWithBorderRemoval(infowindow, map, marker);
-                sendMessageToFlutter('stationClick', { name: name, latitude: origLat, longitude: origLng, type: type, sequenceNo: sequenceNo });
+                sendMessageToFlutter('stationClick', { name: name, latitude: origLat, longitude: origLng, type: type, sequenceNo: sequenceNo, stationId: stationId || null });
             });
             return marker;
         }
 
         // 정류장 마커 추가 함수 (Kakao Places API로 좌표 스냅 후 배치)
-        function addStationMarker(lat, lng, name, type, sequenceNo) {
+        function addStationMarker(lat, lng, name, type, sequenceNo, stationId) {
             var cacheKey = lat.toFixed(5) + ',' + lng.toFixed(5);
 
             // 캐시 히트: 즉시 배치
             if (kakaoStopCache[cacheKey] !== undefined) {
                 var c = kakaoStopCache[cacheKey];
-                _placeStationMarker(c.lat, c.lng, lat, lng, name, type, sequenceNo);
+                _placeStationMarker(c.lat, c.lng, lat, lng, name, type, sequenceNo, stationId);
                 return;
             }
 
@@ -689,7 +689,7 @@
                 // services 사용 불가 시 DB 좌표 그대로 사용 (안전 폴백)
                 if (!_servicesReady || !kakao.maps.services) {
                     kakaoStopCache[cacheKey] = { lat: lat, lng: lng };
-                    _placeStationMarker(lat, lng, lat, lng, name, type, sequenceNo);
+                    _placeStationMarker(lat, lng, lat, lng, name, type, sequenceNo, stationId);
                     done();
                     return;
                 }
@@ -711,7 +711,7 @@
                             }
                         }
                         kakaoStopCache[cacheKey] = { lat: finalLat, lng: finalLng };
-                        _placeStationMarker(finalLat, finalLng, lat, lng, name, type, sequenceNo);
+                        _placeStationMarker(finalLat, finalLng, lat, lng, name, type, sequenceNo, stationId);
                         done();
                     }, {
                         category_group_code: 'BUS_STOP',
@@ -721,7 +721,7 @@
                     });
                 } catch (e) {
                     kakaoStopCache[cacheKey] = { lat: lat, lng: lng };
-                    _placeStationMarker(lat, lng, lat, lng, name, type, sequenceNo);
+                    _placeStationMarker(lat, lng, lat, lng, name, type, sequenceNo, stationId);
                     done();
                 }
             });
@@ -768,7 +768,8 @@
             stations.forEach(function(s) {
                 var lat = parseFloat(s.lat), lng = parseFloat(s.lng);
                 if (!isNaN(lat) && !isNaN(lng)) {
-                    newKeys[lat.toFixed(5) + ',' + lng.toFixed(5)] = s;
+                    // Replace the click closure if the marker at this point changes identity.
+                    newKeys[JSON.stringify([s.stationId || '', s.type, lat.toFixed(5), lng.toFixed(5)])] = s;
                 }
             });
 
@@ -794,7 +795,7 @@
                     kakaoStopCache[cacheKey] = { lat: lat, lng: lng };
                 }
                 var c = kakaoStopCache[cacheKey];
-                var marker = _placeStationMarker(c.lat, c.lng, lat, lng, s.name, s.type || 'nearby', s.seq || 0);
+                var marker = _placeStationMarker(c.lat, c.lng, lat, lng, s.name, s.type || 'nearby', s.seq || 0, s.stationId);
                 if (marker) _stationMarkerRefs[key] = marker;
             });
             console.log('[kakao_map] setStationMarkers: 표시 중=' + Object.keys(_stationMarkerRefs).length + '개');
@@ -806,10 +807,10 @@
         // ── 초정밀 버스: 선택한 노선의 차량을 도로 점을 따라 부드럽게 이동 ──
         var precisionBuses = {};
         var precisionRaf = null;
-        function _precisionImage(label) {
+        function _precisionImage(label, selected) {
             var text = String(label || '').slice(-4)
                 .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            var c = '#5146BC';
+            var c = selected ? '#893800' : '#5146BC';
             var svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="20" r="17" fill="${c}" stroke="#FFFFFF" stroke-width="3"/><rect x="12" y="10" width="20" height="13" rx="3" fill="white"/><rect x="14" y="12" width="16" height="5" rx="1" fill="${c}"/><circle cx="16" cy="25" r="1.8" fill="white"/><circle cx="28" cy="25" r="1.8" fill="white"/><rect x="5" y="33" width="34" height="10" rx="5" fill="white" stroke="${c}" stroke-width="1.5"/><text x="22" y="41" text-anchor="middle" fill="${c}" font-size="8.5" font-weight="bold">${text}</text></svg>`;
             return createSafeSVGMarker(svg, new kakao.maps.Size(44, 44), new kakao.maps.Point(22, 20));
         }
@@ -827,15 +828,20 @@
                 if (!e) {
                     var marker = new kakao.maps.Marker({
                         position: new kakao.maps.LatLng(b.lat, b.lng),
-                        image: _precisionImage(b.label),
-                        zIndex: 6
+                        image: _precisionImage(b.label, b.selected),
+                        zIndex: b.selected ? 7 : 6
                     });
                     marker.setMap(map);
-                    precisionBuses[b.id] = { marker: marker, pos: [b.lat, b.lng], queue: [], rate: 0, interval: interval };
+                    precisionBuses[b.id] = { marker: marker, pos: [b.lat, b.lng], queue: [], rate: 0, interval: interval, positionKey: b.positionKey, selected: b.selected };
                     return;
                 }
+                if (e.selected !== b.selected) {
+                    e.marker.setImage(_precisionImage(b.label, b.selected));
+                    e.marker.setZIndex(b.selected ? 7 : 6);
+                    e.selected = b.selected;
+                }
                 e.interval = interval;
-                if (b.path && b.path.length > 0) {
+                if (b.positionKey !== e.positionKey && b.path && b.path.length > 0) {
                     // 대기열이 너무 밀리면(백그라운드 등) 오래된 점은 건너뛴다.
                     e.queue = e.queue.concat(b.path);
                     if (e.queue.length > 400) e.queue = e.queue.slice(e.queue.length - 400);
@@ -843,6 +849,7 @@
                     var far = Math.abs(e.pos[0] - b.lat) + Math.abs(e.pos[1] - b.lng) > 0.0005;
                     if (far) { e.pos = [b.lat, b.lng]; e.marker.setPosition(new kakao.maps.LatLng(b.lat, b.lng)); }
                 }
+                e.positionKey = b.positionKey;
                 // 점/ms: 남은 점을 갱신 간격의 1.3배 동안 쓰도록
                 e.rate = e.queue.length / (e.interval * 1.3);
             });
