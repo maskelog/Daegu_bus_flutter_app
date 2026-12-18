@@ -87,15 +87,17 @@ class AccubusApi {
     final actualId = precisionVehicleId(body['crfId']);
     final actualRoute = '${body['routeId'] ?? ''}'.trim();
     final actualDirection = '${body['moveDir'] ?? ''}'.trim();
-    if (actualId != crfId ||
-        (actualRoute.isNotEmpty &&
+    // 다른 차량 데이터는 응답 이상이다.
+    if (actualId != crfId) throw const _MismatchedVehicle(wrongVehicle: true);
+    // 종점 회차 직후처럼 목록과 상세의 노선·방향이 잠시 어긋나는 것은 정상 응답이다.
+    if ((actualRoute.isNotEmpty &&
             expectedRoute != null &&
             actualRoute != expectedRoute) ||
         (actualDirection.isNotEmpty &&
             expectedDirection != null &&
             expectedDirection.isNotEmpty &&
             actualDirection != expectedDirection)) {
-      throw const _MismatchedVehicle();
+      throw const _MismatchedVehicle(wrongVehicle: false);
     }
     return AccubusFix.fromJson(Map<String, dynamic>.from(body));
   }
@@ -155,7 +157,11 @@ class AccubusApi {
 }
 
 class _MismatchedVehicle implements Exception {
-  const _MismatchedVehicle();
+  const _MismatchedVehicle({required this.wrongVehicle});
+
+  /// true: 요청과 다른 차량의 데이터가 왔다(조회 실패).
+  /// false: 같은 차량이 다른 노선·방향으로 바뀌었다(화면에서만 뺀다).
+  final bool wrongVehicle;
 }
 
 /// 여러 tracker가 동일한 서버의 Retry-After를 우회하지 않도록 한다.
@@ -545,9 +551,9 @@ class PrecisionBusTracker extends ChangeNotifier {
               expectedDirection: vehicle.moveDir,
             );
             if (fix != null) fixes[id] = fix;
-          } on _MismatchedVehicle {
+          } on _MismatchedVehicle catch (e) {
             mismatched.add(id);
-            detailFailed = true;
+            if (e.wrongVehicle) detailFailed = true;
           } on _OriginBusy catch (e) {
             overloaded = true;
             detailFailed = true;
