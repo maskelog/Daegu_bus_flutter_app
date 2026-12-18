@@ -11,12 +11,15 @@ import '../services/api_service.dart';
 import '../services/bus_api_service.dart';
 import '../services/accubus_service.dart';
 import '../services/precision_bus_positions.dart';
+import '../widgets/precision_status.dart';
 import '../models/bus_stop.dart';
 import '../models/route_station.dart';
+import '../models/precision_stop_focus.dart';
 import '../models/bus_arrival.dart';
 import '../models/bus_info.dart';
 import 'map_widgets.dart';
 import '../utils/debouncer.dart';
+import '../utils/map_station_identity.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/daegu_sample_button.dart';
 
@@ -144,6 +147,9 @@ class StationMapActionCard extends StatelessWidget {
 
 class MapScreen extends StatefulWidget {
   final String? routeId;
+  final bool precisionEnabled;
+  final PrecisionStopFocus? stopFocus;
+  final PrecisionBusTracker Function(String routeId)? trackerFactory;
 
   /// The stop row already fetched this sample; this view must not poll again.
   final BusPositionSnapshot? initialDaeguSample;
@@ -159,6 +165,9 @@ class MapScreen extends StatefulWidget {
   const MapScreen({
     super.key,
     this.routeId,
+    this.precisionEnabled = true,
+    this.stopFocus,
+    this.trackerFactory,
     this.initialDaeguSample,
     this.sampleClock,
     this.routeStations,
@@ -269,6 +278,10 @@ class _MapScreenState extends State<MapScreen>
   bool get _precisionActive =>
       _precision != null && _precision!.buses.isNotEmpty;
   bool _busPositionLoading = false;
+  late bool _precisionRequested;
+  bool _positionSessionEnded = false;
+  int _positionEpoch = 0;
+  DateTime? _standardNextAt;
   bool get _sampleOnly => widget.initialDaeguSample != null;
   static const _example = kDebugMode &&
       bool.fromEnvironment('PRECISION_BUS_DEBUG_FIXTURE');
@@ -339,6 +352,10 @@ class _MapScreenState extends State<MapScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _isAppVisible = state == null || state == AppLifecycleState.resumed;
+    _positionSessionEnded = !_isAppVisible;
+    _precisionRequested = widget.precisionEnabled && _isAppVisible;
     _manual = widget.initialDaeguSample ?? BusPositionSnapshot.empty;
     debugPrint('[mapInit] MapScreen initState');
     _initializeMap();
@@ -351,25 +368,39 @@ class _MapScreenState extends State<MapScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _isAppVisible = true;
-      if (_mapInitialized && widget.routeId != null) _paintBusPositions();
-      if (widget.routeId != null && _mapReady && _busPositionTimer == null) {
-        _startBusPositionTracking();
-      }
-      if (_mapInitialized) _precision?.start();
+    _isAppVisible = state == AppLifecycleState.resumed;
+    if (_isAppVisible) {
+      if (_sampleOnly && _mapInitialized) _paintBusPositions();
       return;
     }
-
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
-      _isAppVisible = false;
+    if (widget.routeId != null && !_sampleOnly) {
+      ++_positionEpoch;
+      _positionSessionEnded = true;
+      _precisionRequested = false;
+      _precision?.removeListener(_paintPrecisionBuses);
+      _precision?.dispose();
+      _precision = null;
       _busPositionTimer?.cancel();
       _busPositionTimer = null;
-      _precision?.stop();
-      _clearRuntimeCaches();
+      _busPositionLoading = false;
+      _expiryTimer?.cancel();
+      _standard = BusPositionSnapshot.empty;
+      if (_mapInitialized) {
+        unawaited(_webViewController.runJavaScript("setPrecisionBuses('[]', 0); clearBusMarkers();")
+            .catchError((Object _) {}));
+      }
+      if (mounted) setState(() {});
     }
+    _clearRuntimeCaches();
+  }
+
+  void _reenablePositionSession() {
+    if (!_isAppVisible || !_mapInitialized || _sampleOnly) return;
+    setState(() {
+      _positionSessionEnded = false;
+      _precisionRequested = true;
+    });
+    _startBusPositionTracking();
   }
 
   void _trimOldest<K, V>(Map<K, V> cache, int limit) {
@@ -433,7 +464,8 @@ class _MapScreenState extends State<MapScreen>
         debugPrint('[$initTrace] 홈화면 주변 정류장 ${_nearbyStations.length}개 사용');
       }
 
-      if (_sampleOnly) {
+      if (_sampleOnly || widget.stopFocus != null) {
+        // A selected stop supplies a map origin; never request the rider's GPS here.
         // No phone GPS, station search or additional location requests.
         _gpsReady = true;
         _tryInitializeKakaoMap();
@@ -612,12 +644,32 @@ class _MapScreenState extends State<MapScreen>
                       const Chip(
                         label: Text('위치 표시 시간이 끝났습니다'),
                       ),
-                    if (_precisionActive)
+                    if (!_sampleOnly && (!_precisionRequested || _positionSessionEnded))
+                      FilledButton.tonalIcon(
+                        onPressed: _reenablePositionSession,
+                        icon: const Icon(Icons.my_location, size: 16),
+                        label: const Text('초정밀 다시 켜기'),
+                      ),
+                    if (!_sampleOnly && _precisionRequested && _precision != null)
                       Chip(
-                        avatar: const Icon(Icons.gps_fixed, size: 16, color: Color(0xFF5146BC)),
-                        label: Text('초정밀 ${_precision!.buses.length}대 · 실시간'),
-                      )
-                    else if (_standard.buses.isNotEmpty)
+                        avatar: Icon(Icons.gps_fixed, size: 16,
+                            color: Theme.of(context).colorScheme.primary),
+                        label: Text(precisionStatus(
+                          enabled: true,
+                          loaded: _precision!.loaded,
+                          failed: _precision!.failed,
+                          listed: _precision!.listedVehicleCount,
+                          located: _precision!.buses.length,
+                        )),
+                      ),
+                    if (_precisionRequested && widget.stopFocus != null)
+                      Chip(
+                        avatar: Icon(Icons.place, size: 16, color: Theme.of(context).colorScheme.primary),
+                        label: Text(
+                          _stopSelectionLabel,
+                        ),
+                      ),
+                    if (!_precisionActive && _standard.buses.isNotEmpty)
                       Chip(
                         avatar: Icon(Icons.directions_bus, size: 16, color:
                           switch (_standard.source) {
@@ -771,6 +823,7 @@ class _MapScreenState extends State<MapScreen>
     _busPositionTimer?.cancel();
     _searchThrottleTimer?.cancel();
     _expiryTimer?.cancel();
+    _precision?.stop();
     setState(() {
       _mapInitialized = _mapReady = false;
       _errorMessage = '카카오 지도를 불러오지 못했어요. 네트워크 연결을 확인하고 다시 시도해 주세요.';
@@ -790,13 +843,25 @@ class _MapScreenState extends State<MapScreen>
     }
     _mapInitRequested = true;
     final first = _sampleOnly ? _manual.visibleAt(_positionTime).buses.firstOrNull : null;
-    final lat = first?.latitude ?? _currentPosition?.latitude ?? _defaultMapLat;
-    final lng = first?.longitude ?? _currentPosition?.longitude ?? _defaultMapLng;
+    final stopPoint = _selectedStopCoordinates;
+    final lat = first?.latitude ?? stopPoint?.$1 ?? _currentPosition?.latitude ?? _defaultMapLat;
+    final lng = first?.longitude ?? stopPoint?.$2 ?? _currentPosition?.longitude ?? _defaultMapLng;
     _initializedWithFallbackPosition = _currentPosition == null;
     final generation = _webViewGeneration;
     unawaited(_webViewController.runJavaScript('initMap($lat, $lng, 3);').catchError((Object _) {
       if (mounted && generation == _webViewGeneration) _showMapLoadError();
     }));
+  }
+
+  (double, double)? get _selectedStopCoordinates => widget.stopFocus?.pointIn(_routeStations);
+
+  String get _stopSelectionLabel {
+    final focus = widget.stopFocus!;
+    final selected = _precision?.buses.where((b) =>
+        focus.matches(widget.routeId!, b.moveDir, b.crfId)).length ?? 0;
+    final text = focus.vehicleIds.isEmpty ? '노선 전체' :
+        selected == 0 ? '선택 차량 위치 미확인' : '선택 차량 $selected대';
+    return '${focus.stop.name} · $text';
   }
 
   // 지도 객체 생성 확인 후에만 마커를 표시한다.
@@ -875,13 +940,25 @@ class _MapScreenState extends State<MapScreen>
 
     // 노선 정류장 (route 타입, 우선)
     final routeKeys = <String>{};
+    final focus = widget.stopFocus;
+    final point = _selectedStopCoordinates;
+    if (focus != null && point != null) {
+      final index = focus.indexIn(_routeStations);
+      stationList.add({
+        'lat':point.$1,'lng':point.$2,'name':focus.stop.name,'type':'route',
+        'stationId':focus.stop.getEffectiveStationId(),'seq':index == null ? 0 : _routeStations[index].sequenceNo,
+      });
+      routeKeys.add([point.$1.toStringAsFixed(5),point.$2.toStringAsFixed(5)].join(','));
+    }
     for (final station in _routeStations) {
-      if (station.latitude != null && station.longitude != null) {
+      if (point != null && station.stationId == focus!.stop.getEffectiveStationId()) continue;
+      if (PrecisionStopFocus.validStopPoint(station.latitude, station.longitude)) {
         stationList.add({
           'lat': station.latitude!,
           'lng': station.longitude!,
           'name': station.stationName,
           'type': 'route',
+          'stationId': station.stationId,
           'seq': station.sequenceNo,
         });
         routeKeys.add(
@@ -891,7 +968,7 @@ class _MapScreenState extends State<MapScreen>
 
     // 주변 정류장 (nearby, 노선 정류장과 중복 제거)
     for (final station in _nearbyStations) {
-      if (station.latitude != null && station.longitude != null) {
+      if (PrecisionStopFocus.validStopPoint(station.latitude, station.longitude)) {
         final key =
             '${station.latitude!.toStringAsFixed(5)},${station.longitude!.toStringAsFixed(5)}';
         if (!routeKeys.contains(key)) {
@@ -900,6 +977,7 @@ class _MapScreenState extends State<MapScreen>
             'lng': station.longitude!,
             'name': station.name,
             'type': 'nearby',
+            'stationId': station.getEffectiveStationId(),
             'seq': 0,
           });
           routeKeys.add(key);
@@ -1242,6 +1320,28 @@ class _MapScreenState extends State<MapScreen>
           debugPrint('정류장 클릭 상세 데이터: $stationData');
           debugPrint(
               '정류장 클릭: ${stationData['name']} (타입: ${stationData['type']})');
+          // App-owned markers round-trip their BIS id. Do not let a stale
+          // marker or a namesake select a different stop (including for alarms).
+          final markerId = stationData['stationId']?.toString() ?? '';
+          if (_isValidStationId(markerId)) {
+            final selected = resolveMapStationId(
+              markerId,
+              route: _routeStations,
+              nearby: [if (widget.stopFocus != null) widget.stopFocus!.stop, ..._nearbyStations],
+            );
+            setState(() => _actionStation = selected);
+            if (selected == null) {
+              ++_stationInfoRequestSequence;
+              _sendStationBusInfoToMap(
+                stationName: stationData['name']?.toString() ?? '',
+                stationType: stationData['type']?.toString() ?? 'nearby',
+                busInfo: '정류장 정보를 찾을 수 없습니다',
+              );
+            } else {
+              _updateStationInfoInMap(stationData, markerStop: selected);
+            }
+            break;
+          }
           _showStationBusInfo(stationData);
           // 정류장 클릭 시 버스 도착 정보를 HTML로 전달
           _updateStationInfoInMap(stationData);
@@ -1597,7 +1697,10 @@ class _MapScreenState extends State<MapScreen>
   }
 
   // 정류장 클릭 시 버스 도착 정보를 HTML로 전달
-  Future<void> _updateStationInfoInMap(Map<String, dynamic> stationData) async {
+  Future<void> _updateStationInfoInMap(
+    Map<String, dynamic> stationData, {
+    BusStop? markerStop,
+  }) async {
     final requestId = ++_stationInfoRequestSequence;
     final stationName = stationData['name']?.toString() ?? '';
     final stationType = stationData['type']?.toString() ?? 'nearby';
@@ -1605,9 +1708,9 @@ class _MapScreenState extends State<MapScreen>
     final longitude = _toCoordinate(stationData['longitude']);
 
     try {
-      BusStop? selectedStation;
+      BusStop? selectedStation = markerStop;
 
-      if (stationType == 'route') {
+      if (selectedStation == null && stationType == 'route') {
         RouteStation? routeStation;
         for (final station in _routeStations) {
           if (station.stationName == stationName) {
@@ -1625,7 +1728,7 @@ class _MapScreenState extends State<MapScreen>
             longitude: routeStation.longitude,
           );
         }
-      } else if (stationType == 'nearby') {
+      } else if (selectedStation == null && stationType == 'nearby') {
         for (final station in _nearbyStations) {
           if (station.name == stationName) {
             selectedStation = station;
@@ -1864,22 +1967,53 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _startBusPositionTracking() {
-    if (_sampleOnly) return;
+    if (_sampleOnly || _positionSessionEnded) return;
     if (widget.routeId == null || !_mapInitialized || !_isAppVisible) return;
-    _precision ??= PrecisionBusTracker(widget.routeId!)
-      ..addListener(_paintPrecisionBuses);
-    _precision!.start();
-    _busPositionTimer?.cancel();
-    unawaited(_pollStandard());
+    if (_precisionRequested) {
+      _precision ??= (widget.trackerFactory?.call(widget.routeId!) ??
+          PrecisionBusTracker(widget.routeId!))
+        ..addListener(_paintPrecisionBuses);
+      _precision!.start();
+    }
+    _syncStandardFallback();
+  }
+
+  bool get _standardNeeded {
+    if (_sampleOnly || !_isAppVisible || _positionSessionEnded || !_mapInitialized) return false;
+    final t = _precision;
+    return needsStandardPositionFallback(
+      precisionEnabled:_precisionRequested, loaded:t?.loaded ?? false,
+      failed:t?.failed ?? false, listed:t?.listedVehicleCount ?? 0, located:t?.buses.length ?? 0,
+    );
+  }
+
+  void _syncStandardFallback() {
+    if (!mounted || !_standardNeeded) {
+      _busPositionTimer?.cancel();
+      _busPositionTimer = null;
+      _standard = BusPositionSnapshot.empty;
+      return;
+    }
+    if (_busPositionLoading || _busPositionTimer != null) return;
+    final wait = _standardNextAt?.difference(DateTime.now()) ?? Duration.zero;
+    if (wait > Duration.zero) {
+      _busPositionTimer = Timer(wait, () {
+        _busPositionTimer = null;
+        if (mounted && _standardNeeded) unawaited(_pollStandard());
+      });
+    } else {
+      unawaited(_pollStandard());
+    }
   }
 
   Future<void> _pollStandard() async {
-    if (_busPositionLoading) return;
+    if (!_standardNeeded || _busPositionLoading) return;
+    final epoch = _positionEpoch;
+    _standardNextAt = DateTime.now().add(_standard.interval);
     await _updateBusPositions();
-    if (!mounted || !_isAppVisible || !_mapInitialized || widget.routeId == null) return;
-    _busPositionTimer?.cancel();
-    // Only the regular feed determines its cadence. Manual data is never polled.
-    _busPositionTimer = Timer(_standard.interval, _pollStandard);
+    if (epoch != _positionEpoch || !mounted || !_standardNeeded) return;
+    _standardNextAt = DateTime.now().add(_standard.interval);
+    _syncStandardFallback();
   }
 
   Future<void> _updateBusPositions() async {
@@ -1889,18 +2023,19 @@ class _MapScreenState extends State<MapScreen>
       return;
     }
     _busPositionLoading = true;
+    final epoch = _positionEpoch;
     try {
       final snapshot = await _precisionBusPositions.load(
         routeId, BusApiService().getBusPositionInfo,
       );
-      if (!mounted || !_mapInitialized || !_isAppVisible ||
+      if (epoch != _positionEpoch || !_standardNeeded || !mounted || !_mapInitialized || !_isAppVisible ||
           widget.routeId != routeId || ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
       _standard = snapshot;
       _paintBusPositions();
     } finally {
-      _busPositionLoading = false;
+      if (epoch == _positionEpoch) _busPositionLoading = false;
     }
   }
 
@@ -1954,14 +2089,20 @@ class _MapScreenState extends State<MapScreen>
     final tracker = _precision;
     if (!mounted || !_mapInitialized || tracker == null) return;
     final buses = tracker.buses;
+    final focus = widget.stopFocus;
+    bool selected(PrecisionBus bus) => focus?.matches(
+      tracker.routeId, bus.moveDir, bus.crfId,
+    ) ?? false;
     final payload = [
       for (final bus in buses)
         {
           'id': bus.crfId,
+          'selected': selected(bus),
           'label': bus.vehicleNo,
           'lat': bus.fix.latitude,
           'lng': bus.fix.longitude,
           'speed': bus.fix.speedKmh,
+          'positionKey': bus.fix.posNo.toString(),
           'path': _thin(bus.recentPath, 80)
               .map((p) => [p.latitude, p.longitude])
               .toList(),
@@ -1970,10 +2111,15 @@ class _MapScreenState extends State<MapScreen>
     final duration = tracker.interval.inMilliseconds;
     final script = StringBuffer(
         'setPrecisionBuses(${jsonEncode(jsonEncode(payload))}, $duration);');
-    if (!_precisionFitted && buses.isNotEmpty && !_hasUserInteractedWithMap) {
+    final fitBuses = focus == null ? buses : buses.where(selected).toList();
+    if (!_precisionFitted && fitBuses.isNotEmpty && !_hasUserInteractedWithMap) {
       _precisionFitted = true;
       script.write('(function(){const b=new kakao.maps.LatLngBounds();');
-      for (final bus in buses) {
+      final stop = _selectedStopCoordinates;
+      if (stop != null) {
+        script.write('b.extend(new kakao.maps.LatLng(${stop.$1},${stop.$2}));');
+      }
+      for (final bus in fitBuses) {
         script.write('b.extend(new kakao.maps.LatLng(${bus.fix.latitude},${bus.fix.longitude}));');
       }
       script.write('map.setBounds(b,120,60,140,60);})();');
@@ -1981,7 +2127,8 @@ class _MapScreenState extends State<MapScreen>
     unawaited(_webViewController
         .runJavaScript(script.toString())
         .catchError((Object _) {}));
-    // 초정밀이 켜지거나 꺼지면 기존 BIS 마커도 다시 그린다.
+    // Query the fallback only when it can actually be shown.
+    _syncStandardFallback();
     _paintBusPositions();
   }
 

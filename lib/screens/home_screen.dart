@@ -53,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   int _commuteRefreshToken = 0;
   BusStop? _selectedStop;
   List<BusArrival> _busArrivals = [];
+  int _arrivalGeneration = 0;
   final Map<String, List<BusArrival>> _stationArrivals = {};
   final Map<String, BusRouteType> _routeTypeCache = {};
   List<FavoriteBus> _favoriteBuses = [];
@@ -323,56 +324,39 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadBusArrivals() async {
-    if (_selectedStop == null) {
-      if (mounted) {
-        setState(() {
-          _busArrivals = [];
-          _isLoading = false;
-        });
-      }
+    if (!mounted) return;
+    final generation = ++_arrivalGeneration;
+    final stop = _selectedStop;
+    if (stop == null) {
+      setState(() {
+        _busArrivals = [];
+        _isLoading = false;
+      });
       return;
     }
-    final String busStationId = _selectedStop!.stationId ?? _selectedStop!.id;
-    if (mounted) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
-    }
+    // A → B → A 또는 당겨서 새로고침 중에도 최신 정류장 요청만 반영한다.
+    bool isCurrent() => mounted && generation == _arrivalGeneration &&
+        identical(stop, _selectedStop);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
-      await _loadSelectedStationData(busStationId);
+      final arrivals = await ApiService.getStationInfo(stop.stationId ?? stop.id);
+      if (!isCurrent()) return;
+      setState(() {
+        _stationArrivals[stop.id] = arrivals;
+        _busArrivals = arrivals;
+        _isLoading = false;
+      });
+      _loadRouteDetailsInBackground(arrivals);
       _loadOtherStationsInBackground();
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
-        });
-      }
-    }
-  }
-
-  Future<void> _loadSelectedStationData(String busStationId) async {
-    try {
-      final stopArrivals = await ApiService.getStationInfo(busStationId);
-
-      // UI 업데이트
-      if (mounted && _selectedStop != null) {
-        setState(() {
-          _stationArrivals[_selectedStop!.id] = stopArrivals;
-          _busArrivals = stopArrivals;
-          _isLoading = false;
-        });
-      }
-
-      _loadRouteDetailsInBackground(stopArrivals);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
-        });
-      }
+      if (!isCurrent()) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
+      });
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/bus_arrival.dart';
 import '../models/bus_route.dart';
 import '../models/bus_stop.dart';
+import '../models/precision_stop_focus.dart';
 import '../models/route_station.dart';
 import '../services/accubus_service.dart';
 import '../services/alighting_alarm_service.dart';
@@ -13,6 +14,7 @@ import '../widgets/alighting_alarm_dialog.dart';
 import '../widgets/alighting_progress_card.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/precision_bus_row.dart';
+import '../widgets/precision_status.dart';
 import '../widgets/route_station_row.dart';
 import '../widgets/unified_bus_detail_widget.dart';
 import '../utils/precision_bus_placement.dart';
@@ -21,6 +23,8 @@ import 'map_screen.dart';
 
 class RouteMapScreen extends StatefulWidget {
   final BusRoute? initialRoute;
+  final PrecisionStopFocus? stopFocus;
+  final PrecisionBusTracker Function(String routeId)? trackerFactory;
   final bool showHeader;
 
   /// 홈 탭에 임베드된 경우 정류장을 홈에서 보여주기 위한 콜백.
@@ -30,6 +34,8 @@ class RouteMapScreen extends StatefulWidget {
   const RouteMapScreen({
     super.key,
     this.initialRoute,
+    this.stopFocus,
+    this.trackerFactory,
     this.showHeader = true,
     this.onShowStationOnHome,
   });
@@ -54,6 +60,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   /// 노선 상세 스크롤. 진행 카드가 생기거나 사라질 때 보던 위치를 유지하는 데 쓴다.
   final ScrollController _detailsScroll = ScrollController();
   final GlobalKey _progressCardKey = GlobalKey();
+  final GlobalKey _focusStopKey = GlobalKey();
+  int? _focusedStopIndex;
 
   /// 선택한 노선의 초정밀 차량 위치 (대구시 버스정보 웹의 "초정밀 버스")
   PrecisionBusTracker? _precision;
@@ -74,7 +82,13 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appVisible = state == AppLifecycleState.resumed;
-    _syncPrecisionRunning();
+    // HOME, lock and interruptions end the session until deliberate reactivation.
+    if (!_appVisible) {
+      _precision?.removeListener(_onPrecisionChanged);
+      _precision?.dispose();
+      _precision = null;
+      if (_precisionEnabled && mounted) setState(() => _precisionEnabled = false);
+    }
   }
 
   @override
@@ -91,9 +105,11 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   void _resetPrecision(String routeId) {
     final old = _precision;
     if (old != null && old.routeId == routeId) return;
+    if (!_appVisible || !_precisionEnabled) return;
     old?.removeListener(_onPrecisionChanged);
     old?.dispose();
-    _precision = PrecisionBusTracker(routeId)..addListener(_onPrecisionChanged);
+    _precision = (widget.trackerFactory?.call(routeId) ?? PrecisionBusTracker(routeId))
+      ..addListener(_onPrecisionChanged);
     _syncPrecisionRunning();
   }
 
@@ -115,7 +131,9 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   }
 
   void _togglePrecision(bool enabled) {
+    if (!_appVisible) return;
     setState(() => _precisionEnabled = enabled);
+    if (enabled && _selectedRoute != null) _resetPrecision(_selectedRoute!.id);
     _syncPrecisionRunning();
   }
 
@@ -150,6 +168,9 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _appVisible = state == null || state == AppLifecycleState.resumed;
+    _precisionEnabled = _appVisible;
     _refreshAlightingStatus();
     if (widget.initialRoute != null) {
       _selectedRoute = widget.initialRoute;
@@ -166,21 +187,29 @@ class _RouteMapScreenState extends State<RouteMapScreen>
       _errorMessage = null;
       _selectedRoute = route;
       _routeStations = [];
+      _focusedStopIndex = null;
     });
     _resetPrecision(route.id);
 
     // 정류장 목록과 상세 정보를 병렬 요청하되, 먼저 도착하는 쪽부터 UI 반영
     final stationsFuture = ApiService.getRouteStations(route.id)
         .then((data) {
-          if (!mounted) return;
+          if (!mounted || _selectedRoute?.id != route.id) return;
           final stations = data.map((s) => RouteStation.fromJson(s)).toList()
             ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
           setState(() {
             _routeStations = stations;
+            _focusedStopIndex = widget.stopFocus?.indexIn(stations);
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final anchor = _focusStopKey.currentContext;
+            if (anchor != null && mounted && _selectedRoute?.id == route.id) {
+              Scrollable.ensureVisible(anchor, alignment: 0.68);
+            }
           });
         })
         .catchError((e) {
-          if (!mounted) return;
+          if (!mounted || _selectedRoute?.id != route.id) return;
           setState(() {
             _errorMessage = '정류장 목록을 불러오지 못했습니다: $e';
           });
@@ -188,7 +217,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
 
     final detailsFuture = ApiService.getBusRouteDetails(route.id)
         .then((detailed) {
-          if (!mounted || detailed == null) return;
+          if (!mounted || _selectedRoute?.id != route.id || detailed == null) return;
           setState(() {
             _selectedRoute = _mergeRoute(route, detailed);
           });
@@ -198,7 +227,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         });
 
     await Future.wait([stationsFuture, detailsFuture]);
-    if (!mounted) return;
+    if (!mounted || _selectedRoute?.id != route.id) return;
     setState(() {
       _isLoading = false;
     });
@@ -390,6 +419,9 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                               builder: (context) => MapScreen(
                                 routeId: _selectedRoute!.id,
                                 routeStations: _routeStations,
+                                precisionEnabled: _precisionEnabled,
+                                stopFocus: widget.stopFocus,
+                                trackerFactory: widget.trackerFactory,
                               ),
                             ),
                           );
@@ -446,71 +478,37 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   }
 
   /// 정류장 순번 → 그 정류장과 다음 정류장 사이를 달리는 초정밀 차량들
-  Map<int, List<PrecisionBusPlacement>> get _precisionByIndex {
-    final tracker = _precision;
-    if (!_precisionEnabled || tracker == null || _routeStations.isEmpty) {
+  Map<int, List<PrecisionBusPlacement>> _groupPlacements(List<PrecisionBus> buses) {
+    if (buses.isEmpty || _routeStations.isEmpty) {
       return const {};
     }
     final grouped = <int, List<PrecisionBusPlacement>>{};
     for (final placement in placePrecisionBuses(
       _routeStations,
-      tracker.buses,
+      buses,
     )) {
       (grouped[placement.afterIndex] ??= []).add(placement);
     }
     return grouped;
   }
 
-  Widget _buildPrecisionToggle(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildPrecisionToggle(ThemeData theme, int located, int placed) {
     final tracker = _precision;
-    final count = _precisionEnabled && tracker != null
-        ? _precisionByIndex.values.fold<int>(
-            0,
-            (sum, list) => sum + list.length,
-          )
-        : 0;
-    final String status;
-    if (!_precisionEnabled) {
-      status = '꺼짐';
-    } else if (tracker == null || !tracker.loaded) {
-      status = tracker?.failed == true ? '연결 안 됨' : '불러오는 중';
-    } else if (tracker.failed && count == 0) {
-      status = '연결 안 됨';
-    } else {
-      status = count == 0 ? '운행 중인 차량 없음' : '$count대 운행 중 · 5초마다 갱신';
-    }
-    const accent = Color(0xFF5146BC);
-    return Container(
-      padding: const EdgeInsets.only(left: 12, right: 4),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.gps_fixed_rounded, size: 18, color: accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '초정밀 버스 위치',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  status,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Switch(value: _precisionEnabled, onChanged: _togglePrecision),
-        ],
+    final colors = theme.colorScheme;
+    final status = precisionStatus(
+      enabled: _precisionEnabled, loaded: tracker?.loaded ?? false,
+      failed: tracker?.failed ?? false, listed: tracker?.listedVehicleCount ?? 0,
+      located: located, placed: placed,
+    );
+    return Material(
+      color: _precisionEnabled ? colors.secondaryContainer : colors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text('초정밀 버스 위치', style: theme.textTheme.titleSmall),
+        subtitle: Text(status),
+        value: _precisionEnabled, onChanged: _togglePrecision,
       ),
     );
   }
@@ -519,6 +517,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final route = _selectedRoute!;
+    final buses = _precisionEnabled ? _precision?.buses ?? const <PrecisionBus>[] : const <PrecisionBus>[];
+    final grouped = _groupPlacements(buses);
+    final placed = grouped.values.fold<int>(0, (n, rows) => n + rows.length);
+    final now = DateTime.now();
 
     return SingleChildScrollView(
       controller: _detailsScroll,
@@ -558,13 +560,25 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     ],
                   ),
                   const SizedBox(height: 8),
-                  _buildPrecisionToggle(theme, colorScheme),
+                  _buildPrecisionToggle(theme, buses.length, placed),
+                  if (widget.stopFocus != null && !_isLoading && _focusedStopIndex == null)
+                    Text('선택한 정류장의 구간을 특정할 수 없어 전체 노선을 표시해요.',
+                        style: theme.textTheme.bodySmall),
                   const SizedBox(height: 8),
                   if (_routeStations.isNotEmpty)
                     ..._routeStations.asMap().entries.expand((entry) {
                       final index = entry.key;
                       final station = entry.value;
                       return [
+                        if (index == _focusedStopIndex)
+                          Align(
+                            key: _focusStopKey,
+                            alignment: Alignment.centerLeft,
+                            child: Chip(
+                              avatar: const Icon(Icons.place_outlined, size: 18),
+                              label: Text('선택한 정류장 · ${station.stationName}'),
+                            ),
+                          ),
                         RouteStationRow(
                           index: index,
                           station: station,
@@ -580,12 +594,15 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                               _toggleAlightingFromList(station),
                         ),
                         for (final placement
-                            in _precisionByIndex[index] ??
+                            in grouped[index] ??
                                 const <PrecisionBusPlacement>[])
                           PrecisionBusRow(
                             placement: placement,
+                            selectedArrival: widget.stopFocus?.matches(
+                              route.id, placement.bus.moveDir, placement.bus.crfId,
+                            ) ?? false,
                             ageSeconds: placement.bus.fix.ageSeconds(
-                              DateTime.now(),
+                              now,
                             ),
                           ),
                       ];

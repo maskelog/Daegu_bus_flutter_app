@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/bus_arrival.dart';
+import '../models/bus_route.dart';
+import '../models/precision_stop_focus.dart';
 import '../models/bus_stop.dart';
 import '../models/favorite_bus.dart';
 import '../services/alarm_service.dart';
@@ -13,6 +15,7 @@ import '../utils/route_branding.dart';
 import '../widgets/daegu_sample_button.dart';
 import '../widgets/unified_bus_detail_widget.dart';
 import 'map_screen.dart';
+import 'route_map_screen.dart';
 
 typedef BusColorResolver = Color Function(
   BuildContext context,
@@ -714,6 +717,7 @@ class HomeMainStationCard extends StatelessWidget {
     if (selectedStop == null) return const SizedBox.shrink();
     final positions = precisionPositions ?? PrecisionBusPositions();
     final offered = <String>{};
+    final diagnostics = <String>{};
     final colorScheme = Theme.of(context).colorScheme;
 
     return Card(
@@ -779,21 +783,32 @@ class HomeMainStationCard extends StatelessWidget {
                     onToggleFavorite: onToggleFavorite,
                     onAlarmTap: onAlarmTap,
                   );
-                  // An arrival row is grouped by direction, but the sample is
-                  // route-wide. Offer it once, only for the verified route ID.
+                  // Browsing arrivals makes no precision requests. Open only the
+                  // tapped route, using the selected stop's stable identity.
                   final id = arrival.routeId.trim();
-                  if (arrival.firstBus == null ||
-                      arrival.routeNo.trim() != '623' ||
-                      !positions.canSample(id) ||
-                      !offered.add(id)) {
-                    return row;
-                  }
+                  if (arrival.firstBus == null || id.isEmpty || !offered.add('$id:${arrival.direction}')) return row;
+                  final stop = selectedStop!;
                   return Column(
-                    key: ValueKey('sample-${selectedStop!.id}-$id'),
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       row,
+                      TextButton.icon(
+                        key: ValueKey('live-${stop.id}-$id-${arrival.direction}'),
+                        icon: const Icon(Icons.my_location_rounded, size: 18),
+                        label: const Text('이 정류장 주변 버스 위치'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => RouteMapScreen(
+                              initialRoute: BusRoute(id: id, routeNo: arrival.routeNo,
+                                  routeTp: '', startPoint: '', endPoint: ''),
+                              stopFocus: PrecisionStopFocus.fromArrival(stop, arrival),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (arrival.routeNo.trim() == '623' && positions.canSample(id) && diagnostics.add(id))
                       DaeguSampleButton(
+                        key: ValueKey('sample-${stop.id}-$id'),
                         compact: true,
                         positions: positions,
                         routeId: id,

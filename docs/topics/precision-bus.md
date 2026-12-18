@@ -1,25 +1,33 @@
-# 지도: 대구시 차량 일부 조회와 정기 위치 레이어
+# 대구 정류장·선택 노선의 초정밀 버스 위치
 
-## 선택한 노선 초정밀 위치 (accubus 직접 조회, 기본 켜짐)
+## 정류장에서 원하는 노선 확인
 
-- **노선도 → 노선 선택**: 정류장 목록 위 "초정밀 버스 위치" 스위치(기본 켜짐). 차량이 정류장 사이
-  해당 위치에 보라색 행(차량번호 · 속도 또는 정차 중 · 다음 정류장까지 거리 · N초 전)으로 들어간다.
-- **노선도 → 지도 버튼**: 같은 노선 차량만 보라색 마커(차량번호 라벨)로 표시하고, 이때 일반 위치 마커는 숨긴다.
-- 출처: `https://accubus.daegu.go.kr:8095/dbms_web_api` (시 웹과 같은 공개 응답, 프록시 없음).
-  - `GET /realtime/pos/{routeId}`: 노선 운행 차량 목록, 30초마다(최대 40대).
-  - `GET /realtime/vhcPos/{crfId}?posNo=&linkId=&linkSeq=&vertexSeq=`: 차량별 위치, 5초마다.
-    직전 응답의 마지막 꼭짓점을 커서로 보내 그 뒤 지나간 도로 좌표(약 1m 간격)를 받는다.
-- 화면이 보일 때(앱 포그라운드, 노선도 탭 선택, 지도가 덮지 않음)만 조회한다.
-- GPS 시각이 90초보다 오래되었거나 60초 넘게 미래인 차량은 버린다.
-- 지도 애니메이션(`assets/kakao_map.html` `setPrecisionBuses`): 받은 도로 좌표를 대기열에 쌓고,
-  다음 응답 예상 시점(주기 × 1.3)까지 남은 좌표를 소진하는 속도로 따라 이동한다. 경로 없이 멀리 튄 경우만 즉시 옮긴다.
-- TLS: 서버가 체인에 코드 서명용 중간 인증서를 잘못 보내 Android 앱에서 `CERTIFICATE_VERIFY_FAILED`.
-  실제 발급자 GlobalSign GCC R3 DV TLS CA 2020(2029-03-18 만료)을 이 클라이언트 신뢰 목록에만 추가한다.
-  검증·호스트 이름 확인은 끄지 않는다. 인증서 교체 시 `accubus_service.dart` 상수를 갱신한다.
-- 기본 curl UA는 HTTP 400을 받는다. 앱은 `DaeguBusApp` UA를 쓴다.
-- 코드: `lib/services/accubus_service.dart`, `lib/utils/precision_bus_placement.dart`,
-  `lib/widgets/precision_bus_row.dart`, `route_map_screen.dart`, `map_screen.dart`. 테스트 `test/accubus_service_test.dart`.
+- **홈 → 정류장 → 도착 목록 → 원하는 노선의 초정밀 위치**: 표시 번호가 아닌 BIS `routeId`로 노선도를 연다.
+  도착 목록에서 선택한 차량은 **노선·방향·차량 고유번호(crfId)**로 구분한다. Android 응답부터 Flutter와 캐시까지 고유번호를 보존한다.
+  같은 번호판·정류장 이름만으로 합치지 않는다. 도착 목록을 본 시점의 차량과 현재 노선 전체 차량은 다를 수 있다.
+- **노선도 → 노선 선택**: 차량 번호·운행 상태·관측 시각을 함께 표시한다. 인접 구간이 모순되거나 순환 노선의 동일 구간을 구분할 수 없으면 정류장 사이 줄을 만들지 않는다.
+  다음 정류장까지의 거리는 확인된 정류장까지의 **직선거리**이며 주행거리나 ETA가 아니다.
+- **노선도 → 지도**: 선택한 노선 차량과 정류장을 확인한다. 노선도에서 끈 초정밀 조회를 지도로 이동한다고 다시 켜지 않는다.
+  운행 목록이 빈 경우와 연결 실패, 신선한 좌표나 배치 가능한 구간이 없는 경우를 구분한다.
 
+## 출처·좌표
+
+- 출처: `https://accubus.daegu.go.kr:8095/dbms_web_api`. 대구시 웹 지도의 서비스에 앱이 직접 연결한다. Cloudflare나 앱 중계 서버를 거치지 않는다.
+  아래 623 수동 모드·전국 API는 별도 경로다. 문서화된 공개 초정밀 API나 서비스 보장이 아니며 모든 노선이 항상 차량·보정점을 제공한다는 뜻이 아니다.
+- `GET /realtime/pos/{routeId}`는 선택 노선 운행 목록, `GET /realtime/vhcPos/{crfId}`는 차량 상세다. 최초 `posNo=0`, 이후 `posNo/linkId/linkSeq/vertexSeq` 커서를 쓴다.
+- 관측 시각(`gpsTm`, 한국시간)이 90초보다 오래되거나 60초 넘게 미래인 점은 버린다. WGS84의 `xPos`는 경도, `yPos`는 위도다.
+  시 웹과 같은 **마지막 도로 보정점**이 없거나 손상된 경우 원시 GPS, 정류장 좌표, 앞선 점으로 대체하지 않는다. 같은 `posNo`에 새 관측 시각이 오면 시각은 갱신하되 경로를 다시 재생하지 않는다.
+- 승하차·알람 판단에는 이 좌표를 쓰지 않는다. TLS는 전용 클라이언트에 GlobalSign GCC R3 DV TLS CA 2020 중간 인증서(2029-03-18 만료)를 더하며 인증서·호스트명 확인을 끄지 않는다.
+
+## 갱신, 중지와 부하
+
+- 보이는 선택 노선의 목록은 30초, 차량 상세는 정상일 때 5초 간격을 유지한다. 중복 고유번호 제거, 최대 40대, 추적기당 동시 상세 요청은 4개다.
+  다른 노선이나 주변 정류장 전체를 대상으로 초정밀 위치를 미리 조회하지 않는다.
+- 끄기·화면 이탈 후 늦게 도착한 응답으로 새 상세 요청을 시작하지 않는다. Android 홈 버튼, 잠금·화면 끄기, 앱 비활성화 또는 종료는 현재 세션을 끝낸다.
+  돌아온 것만으로 자동 재개하지 않는다. 사용자가 직접 다시 켜거나 추적 화면을 새로 연다. 서버가 이미 수신한 요청을 되돌릴 수는 없다. 기존 승하차 알림은 영향을 받지 않는다.
+- 연속 실패 시 10→20→40→60초 간격으로 기다리고 성공하면 기본값으로 돌아온다. 429/503은 대기 차량 조회를 중단하고 더 긴 `Retry-After`를 따른다.
+- **단일 추적기 기준**이며 이용자 전체의 합산 상한은 없다. 모의 즉시 성공 응답·9대 기준 최초 1분에 목록 2 + 상세 108 = 110회로 기존과 같다.
+  줄인 것은 순간 동시 요청과 불필요한 재시도다. 실제 운영 서버를 대상으로 부하 시험을 하지 않는다.
 
 ## 623번 수동 조회 (기본 꺼짐)
 
@@ -134,6 +142,11 @@ PRECISION_BUS_DAEGU_ROUTES 예: {"3000623002":{"routeNo":"623","moveDirs":["0"]}
 호출 상한을 둔다. 상한은 프로세스 단위다. 여러 인스턴스에서 운영할 때는 별도 공유 쿼터가 필요하다.
 
 ## 검증
+
+- 현재 직결: `flutter test test/accubus_service_test.dart test/accubus_request_budget_test.dart test/precision_arrival_identity_test.dart test/precision_segment_identity_test.dart test/precision_stop_ui_test.dart`.
+- 수명·지도: `flutter test test/precision_screen_lifecycle_test.dart test/precision_map_lifecycle_test.dart test/map_station_identity_test.dart`; `node --test scripts/map_station_identity.test.mjs scripts/precision_marker_motion.test.mjs`.
+- 실제 기기 확인: 운행 중인 노선의 정류장 행 → 선택 정류장과 도착 차량 → 지도 → 홈 버튼/잠금 → 복귀만으로 조회가 발생하지 않음 → 다시 켜기. 모의 테스트는 OS, 카카오 타일 또는 동일 시각 운영 좌표의 검증이 아니다.
+- 아래 테스트는 직결이 아닌 별도 623/전국 경로다.
 
 - node --test scripts/precision_bus_proxy.test.mjs scripts/daegu_positions.test.mjs
 - flutter test test/precision_bus_positions_test.dart test/daegu_sample_test.dart
