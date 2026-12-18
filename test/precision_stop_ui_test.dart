@@ -166,11 +166,12 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const channel = MethodChannel('com.devground.daegubus/bus_api');
     messenger.setMockMethodCallHandler(channel, (c) async {
-      if (c.method == 'getRouteStations')
+      if (c.method == 'getRouteStations') {
         return jsonEncode([
           {'stationId': '7021019999', 'stationName': '앞 정류장', 'sequenceNo': 1},
           {'stationId': '7021020000', 'stationName': '경대교건너', 'sequenceNo': 2},
         ]);
+      }
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));

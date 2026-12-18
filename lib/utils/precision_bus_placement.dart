@@ -66,8 +66,9 @@ int? _afterIndex(List<RouteStation> stations, String prevId, String nextId) {
       prev.add(i);
       if (nextId.isNotEmpty &&
           i + 1 < stations.length &&
-          stations[i + 1].stationId == nextId)
+          stations[i + 1].stationId == nextId) {
         exact.add(i);
+      }
     }
     if (nextId.isNotEmpty && stations[i].stationId == nextId) next.add(i);
   }
