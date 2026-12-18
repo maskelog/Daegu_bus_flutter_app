@@ -284,14 +284,16 @@ void main() {
       addTearDown(tracker.dispose);
       await tracker.refreshNow();
       expect(tracker.buses, hasLength(1)); // 상세에 선택 필드가 없어도 crfId로 일치
-      for (final changed in [
-        {'moveDir': '1'},
-        {'routeId': 'other'},
-        {'crfId': 'different'},
+      // 종점 회차 등으로 방향·노선만 바뀐 차량은 정상 응답이다: 화면에서만 뺀다.
+      // 다른 차량 데이터가 온 것은 응답 이상이므로 실패로 센다.
+      for (final (changed, failure) in [
+        ({'moveDir': '1'}, false),
+        ({'routeId': 'other'}, false),
+        ({'crfId': 'different'}, true),
       ]) {
         trackerApi['detail'] = {..._fixJson(), ...changed};
         await tracker.refreshNow();
-        expect(tracker.failed, isTrue);
+        expect(tracker.failed, failure, reason: '$changed');
         expect(tracker.buses, isEmpty);
         trackerApi['detail'] = _fixJson();
         await tracker.refreshNow();
