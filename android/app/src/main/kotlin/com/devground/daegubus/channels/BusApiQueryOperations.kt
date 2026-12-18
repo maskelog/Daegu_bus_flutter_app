@@ -220,6 +220,20 @@ internal class BusApiQueryOperations(private val activity: MainActivity) {
         }
     }
 
+    /** 로컬 DB의 정류장별 노선 번호 목록. 인자 ids(List<String>), 결과 Map<id, List<routeNo>>. */
+    fun getStationRouteLists(call: MethodCall, result: MethodChannel.Result) {
+        val ids = call.argument<List<String>>("ids") ?: emptyList()
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val routeLists = DatabaseHelper.getInstance(activity).getRouteLists(ids)
+                result.success(routeLists)
+            } catch (e: Exception) {
+                Log.e(TAG, "정류장 노선 목록 조회 오류: ${e.message}", e)
+                result.error("DB_ERROR", "정류장 노선 목록을 읽지 못했습니다: ${e.message}", null)
+            }
+        }
+    }
+
     fun getStationIdFromBsId(call: MethodCall, result: MethodChannel.Result) {
         val bsId = call.argument<String>("bsId") ?: ""
         if (bsId.isEmpty()) {

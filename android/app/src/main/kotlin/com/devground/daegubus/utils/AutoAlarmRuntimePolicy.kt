@@ -1,6 +1,19 @@
 package com.devground.daegubus.utils
 
 object AutoAlarmRuntimePolicy {
+    private val stopCount = Regex("""^(\d+)\s*(?:(?:개소|정류장|정거장)(?:\s*전)?)?$""")
+    private val etaMinutes = Regex("""^(?:약\s*)?(\d+)\s*분(?:\s*후)?$""")
+
+    /** Missing stop counts arrive as "0"; only real short distances qualify. */
+    fun isArrivalImminent(remainingStops: String, estimatedTime: String): Boolean {
+        val stops = stopCount.matchEntire(remainingStops.trim())?.groupValues?.get(1)?.toIntOrNull()
+        if (stops != null && stops in 1..2) return true
+        val eta = estimatedTime.trim()
+        if (eta == "곧 도착") return true
+        val minutes = etaMinutes.matchEntire(eta)?.groupValues?.get(1)?.toIntOrNull()
+        return minutes != null && minutes in 0..3
+    }
+
     fun isPendingOrActive(
         routeId: String,
         pendingRouteIds: Set<String>,

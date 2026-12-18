@@ -62,8 +62,8 @@ class AlarmReceiver : BroadcastReceiver() {
             // 발화 시점 공휴일 게이트 1단계: 저장된 예외 날짜 확인 (스케줄 등록 이후
             // 앱이 갱신해 둔 임시공휴일·커스텀 예외 대응). 해당하면 추적을 시작하지
             // 않고 다음 알람만 체인한다. 2단계(CDN 신선 조회)는 BusAlertService에서.
-            if (gateExcludeHolidays && HolidayGate.isTodayInStoredExcludedDates(context)) {
-                Log.w(TAG, "🚫 오늘은 공휴일/예외 날짜 - 추적 시작 생략, 다음 알람만 재설정: $busNo")
+            if (gateExcludeHolidays && HolidayGate.isScheduledDateExcluded(context, targetAlarmTime)) {
+                Log.w(TAG, "🚫 예약일이 공휴일/예외 날짜 - 추적 시작 생략, 다음 알람만 재설정: $busNo")
                 val pendingResult = goAsync()
                 Thread {
                     try { scheduleNextAlarmImmediate(context.applicationContext, intent) }
@@ -172,6 +172,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     minute,
                     repeatDays,
                     excludedDates,
+                    excludeHolidays,
                 )
 
             if (nextTargetTime == null) {

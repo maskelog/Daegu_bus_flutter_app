@@ -4,7 +4,18 @@
 > [devlog.md](../devlog.md), 코드 구조 개선 작업은
 > [refactoring-plan.md](../refactoring-plan.md)를 참조한다.
 >
-> 마지막 갱신: 2026-08-04
+> 마지막 갱신: 2026-12-11
+
+
+## 우선순위 높음: 하차 알람 빌드·실기기 확인과 Play 신고
+
+- 현재 상태: 하차 알람(`AlightingAlarmService`, `foregroundServiceType="location"`)을
+  `feature/alight-alarm` 브랜치에 추가했다. 판정 로직 JVM 테스트 9개는 통과했지만,
+  작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
+  `./gradlew :app:compileDebugKotlin`은 아직 실행하지 않았다.
+- 완료 기준: (1) 위 세 명령 통과, (2) 에뮬레이터에서 샘플 GPX로 도착 알림·진동 확인,
+  (3) 실제 버스 탑승으로 "N정거장 전" 갱신과 "다음 정류장" 안내 확인,
+  (4) Play Console 앱 콘텐츠 > 포그라운드 서비스 권한에 location 용도·시연 영상 신고.
 
 ## 우선순위 높음: Android 16 Live Update 회귀 수정 실기기 확인
 
@@ -67,9 +78,10 @@
 
 ## 우선순위 높음: Android lint 게이트 복구
 
-- 현재 상태: 2026-08-29 `:app:lintDebug`는 기존 `MissingPermission` 3건
-  (`NotificationHandler.kt` 2건, `StationTrackingService.kt` 1건)과 개발자 로컬
-  `android/local.properties`의 `PropertyEscape` 2건으로 실패한다. 같은 실행의
+- 현재 상태: 2026-12-11 `MissingPermission` 3건(`NotificationHandler.kt` 2건,
+  `StationTrackingService.kt` 1건)은 `notify()`를 `SecurityException` 처리로 감싸 고쳤다
+  (`feature/alight-alarm`, CI 결과로 확인 예정). 개발자 로컬 `android/local.properties`의
+  `PropertyEscape` 2건은 남아 있다. 2026-08-29 기록: 위 5건으로 `:app:lintDebug`가 실패했다. 같은 실행의
   `:app:testDebugUnitTest`는 성공했고, 앱 품질 최적화 변경 파일에서 새 lint 오류는
   나오지 않았다.
 - 완료 기준: 알림 권한 거부/SecurityException 경로를 동작 테스트로 고정해 3개 호출을

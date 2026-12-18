@@ -14,9 +14,11 @@ void main() {
     return MockClient((request) async {
       log.add(request.url);
       // 한글 본문이 latin-1로 인코딩되지 않도록 UTF-8 명시
-      return http.Response.bytes(utf8.encode(body), statusCode, headers: {
-        'content-type': 'application/json; charset=utf-8',
-      });
+      return http.Response.bytes(
+        utf8.encode(body),
+        statusCode,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     });
   }
 
@@ -34,8 +36,7 @@ void main() {
       'holidays_cache_at_2030': now,
     });
     final requests = <Uri>[];
-    final service =
-        HolidayService.internal(client: failingClient(requests));
+    final service = HolidayService.internal(client: failingClient(requests));
 
     final january = await service.fetchHolidays(2030, 1);
     final march = await service.fetchHolidays(2030, 3);
@@ -49,17 +50,24 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final requests = <Uri>[];
     final body = jsonEncode({'2030-05-05': '어린이날', '2030-05-06': '대체공휴일'});
-    final service =
-        HolidayService.internal(client: countingClient(200, body, requests));
+    final service = HolidayService.internal(
+      client: countingClient(200, body, requests),
+    );
 
     final may = await service.fetchHolidays(2030, 5);
 
-    expect(may, [DateTime(2030, 5, 5), DateTime(2030, 5, 6)]);
+    expect(may, [
+      DateTime(2030, 5, 1),
+      DateTime(2030, 5, 5),
+      DateTime(2030, 5, 6),
+    ]);
     expect(requests, hasLength(1));
 
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('holidays_cache_2030'),
-        jsonEncode(['2030-05-05', '2030-05-06']));
+    expect(
+      prefs.getString('holidays_cache_2030'),
+      jsonEncode(['2030-05-01', '2030-05-05', '2030-05-06', '2030-07-17']),
+    );
     expect(prefs.getInt('holidays_cache_at_2030'), isNotNull);
   });
 
@@ -72,8 +80,7 @@ void main() {
       'holidays_cache_at_2030': staleAt,
     });
     final requests = <Uri>[];
-    final service =
-        HolidayService.internal(client: failingClient(requests));
+    final service = HolidayService.internal(client: failingClient(requests));
 
     final august = await service.fetchHolidays(2030, 8);
 
@@ -84,8 +91,7 @@ void main() {
   test('영속 캐시 없이 CDN 실패 시 번들 에셋으로 폴백한다', () async {
     SharedPreferences.setMockInitialValues({});
     final requests = <Uri>[];
-    final service =
-        HolidayService.internal(client: failingClient(requests));
+    final service = HolidayService.internal(client: failingClient(requests));
 
     // assets/holidays/2026.json이 번들되어 있다
     final january = await service.fetchHolidays(2026, 1);
@@ -97,8 +103,7 @@ void main() {
   test('완전 실패 시 양력 고정 공휴일로 대체하고, 30분 내 재호출은 CDN을 건너뛴다', () async {
     SharedPreferences.setMockInitialValues({});
     final requests = <Uri>[];
-    final service =
-        HolidayService.internal(client: failingClient(requests));
+    final service = HolidayService.internal(client: failingClient(requests));
 
     // 에셋이 없는 연도 → 완전 실패 → 양력 고정 공휴일 fallback
     final january = await service.fetchHolidays(2099, 1);
@@ -113,7 +118,7 @@ void main() {
     expect(requests, hasLength(1));
   });
 
-  test('제헌절·노동절과 그 대체공휴일은 걸러진다', () async {
+  test('CDN의 2027년 노동절·제헌절과 대체공휴일을 유지한다', () async {
     SharedPreferences.setMockInitialValues({});
     final requests = <Uri>[];
     final body = jsonEncode({
@@ -123,26 +128,81 @@ void main() {
       '2027-07-19': ['대체공휴일(제헌절)'],
       '2027-08-15': ['광복절'],
     });
-    final service =
-        HolidayService.internal(client: countingClient(200, body, requests));
+    final service = HolidayService.internal(
+      client: countingClient(200, body, requests),
+    );
 
     final may = await service.fetchHolidays(2027, 5);
     final july = await service.fetchHolidays(2027, 7);
     final august = await service.fetchHolidays(2027, 8);
 
-    expect(may, isEmpty);
-    expect(july, isEmpty);
+    expect(may, [DateTime(2027, 5, 1), DateTime(2027, 5, 3)]);
+    expect(july, [DateTime(2027, 7, 17), DateTime(2027, 7, 19)]);
     expect(august, [DateTime(2027, 8, 15)]);
 
-    // 영속 캐시에도 걸러진 결과만 저장된다
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('holidays_cache_2027'), jsonEncode(['2027-08-15']));
+    expect(
+      prefs.getString('holidays_cache_2027'),
+      jsonEncode([
+        '2027-05-01',
+        '2027-05-03',
+        '2027-07-17',
+        '2027-07-19',
+        '2027-08-15',
+      ]),
+    );
+  });
+
+  for (final source in ['신선 캐시', '만료 캐시', '누락된 CDN', '오프라인 번들']) {
+    test('$source: 2027년 대체 월요일만 복구하고 인접 평일은 제외하지 않는다', () async {
+      final isCache = source.endsWith('캐시');
+      final now = DateTime.now();
+      SharedPreferences.setMockInitialValues({
+        if (isCache) 'holidays_cache_2027': jsonEncode(['2027-05-05']),
+        if (isCache)
+          'holidays_cache_at_2027':
+              (source == '신선 캐시' ? now : now.subtract(const Duration(days: 30)))
+                  .millisecondsSinceEpoch,
+      });
+      final requests = <Uri>[];
+      final service = HolidayService.internal(
+        client: source == '누락된 CDN'
+            ? countingClient(200, '{"2027-05-05":["어린이날"]}', requests)
+            : failingClient(requests),
+      );
+      final may = await service.fetchHolidays(2027, 5);
+      final july = await service.fetchHolidays(2027, 7);
+      expect(
+        may,
+        containsAll([
+          DateTime(2027, 5, 1),
+          DateTime(2027, 5, 3),
+          DateTime(2027, 5, 5),
+        ]),
+      );
+      expect(may, isNot(contains(DateTime(2027, 5, 4))));
+      expect(july, [DateTime(2027, 7, 17), DateTime(2027, 7, 19)]);
+      expect(requests, hasLength(source == '신선 캐시' ? 0 : 1));
+    });
+  }
+
+  test('2025년에는 단독 노동절·제헌절 표기를 공휴일로 바꾸지 않는다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = HolidayService.internal(
+      client: countingClient(
+        200,
+        '{"2025-05-01":["근로자의 날"],"2025-07-17":"제헌절"}',
+        [],
+      ),
+    );
+    expect(await service.fetchHolidays(2025, 5), isEmpty);
+    expect(await service.fetchHolidays(2025, 7), isEmpty);
   });
 
   test('fallback이 확정 공휴일을 재현한다 — 2025~2027 전체 대조 (대체공휴일 포함)', () {
     final service = HolidayService.internal();
 
-    // 기준값: upstream 확정 데이터(CDN)에서 실측한 관공서 공휴일.
+    // 기준값: 한국천문연구원 월력요항의 확정 관공서 공휴일.
     // fallback이 계산할 수 없는 임시공휴일·선거일만 제외한 전체 목록.
     expect(service.fallbackHolidaysForYear(2025), [
       DateTime(2025, 1, 1),
@@ -162,9 +222,10 @@ void main() {
       DateTime(2026, 1, 1),
       DateTime(2026, 2, 16), DateTime(2026, 2, 17), DateTime(2026, 2, 18),
       DateTime(2026, 3, 1), DateTime(2026, 3, 2), // 삼일절(일) → 대체
-      DateTime(2026, 5, 5),
+      DateTime(2026, 5, 1), DateTime(2026, 5, 5),
       DateTime(2026, 5, 24), DateTime(2026, 5, 25), // 부처님오신날(일) → 대체
       DateTime(2026, 6, 6), // 현충일(토) — 대체 없음
+      DateTime(2026, 7, 17),
       DateTime(2026, 8, 15), DateTime(2026, 8, 17), // 광복절(토) → 일요일 건너뛰고 월요일
       DateTime(2026, 9, 24), DateTime(2026, 9, 25), DateTime(2026, 9, 26),
       DateTime(2026, 10, 3), DateTime(2026, 10, 5), // 개천절(토) → 대체
@@ -177,9 +238,11 @@ void main() {
       DateTime(2027, 2, 6), DateTime(2027, 2, 7), DateTime(2027, 2, 8),
       DateTime(2027, 2, 9), // 설날 연휴 중 일요일(2/7) → 대체
       DateTime(2027, 3, 1),
+      DateTime(2027, 5, 1), DateTime(2027, 5, 3),
       DateTime(2027, 5, 5),
       DateTime(2027, 5, 13),
       DateTime(2027, 6, 6), // 현충일(일) — 대체 없음
+      DateTime(2027, 7, 17), DateTime(2027, 7, 19),
       DateTime(2027, 8, 15), DateTime(2027, 8, 16), // 광복절(일) → 대체
       DateTime(2027, 9, 14), DateTime(2027, 9, 15), DateTime(2027, 9, 16),
       DateTime(2027, 10, 3), DateTime(2027, 10, 4), // 개천절(일) → 대체
@@ -203,8 +266,9 @@ void main() {
       '2025-05-05': ['어린이날', '부처님오신날'],
       '2025-05-01': ['노동절', '어린이날'], // 가상의 겹침 — 유효 이름 존재
     });
-    final service =
-        HolidayService.internal(client: countingClient(200, body, requests));
+    final service = HolidayService.internal(
+      client: countingClient(200, body, requests),
+    );
 
     final may = await service.fetchHolidays(2025, 5);
 
@@ -215,8 +279,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final requests = <Uri>[];
     final body = jsonEncode({'2030-01-01': '신정'});
-    final service =
-        HolidayService.internal(client: countingClient(200, body, requests));
+    final service = HolidayService.internal(
+      client: countingClient(200, body, requests),
+    );
 
     final results = await Future.wait([
       service.fetchHolidays(2030, 1),

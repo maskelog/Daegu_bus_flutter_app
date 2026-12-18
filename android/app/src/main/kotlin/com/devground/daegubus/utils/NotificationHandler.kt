@@ -497,13 +497,8 @@ class NotificationHandler(private val context: Context) {
      * "전"/"도착" 같은 상태 문자열도 BusAlertService의 alertOnArrivalOnly 판정과
      * 같은 이유로 시간 조건에서 제외한다.
      */
-    private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean {
-        val stops = busInfo.remainingStops.filter { it.isDigit() }.toIntOrNull()
-        val minutes = busInfo.getRemainingMinutes()
-        val isTimeBasedClose = busInfo.estimatedTime == "곧 도착" ||
-            (busInfo.estimatedTime.contains("분") && minutes in 0..3)
-        return (stops != null && stops in 1..2) || isTimeBasedClose
-    }
+    private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean =
+        AutoAlarmRuntimePolicy.isArrivalImminent(busInfo.remainingStops, busInfo.estimatedTime)
 
     private fun isVibrationEnabled(): Boolean {
         return try { context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.vibrate", true) } catch (e: Exception) { true }
@@ -546,7 +541,12 @@ class NotificationHandler(private val context: Context) {
             .setAutoCancel(true)
             .addAction(R.drawable.ic_cancel, "종료", createCancelBroadcastPendingIntent(routeId, busNo, stationName, notificationId, isAutoAlarm))
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            // Android 13+ 알림 권한이 꺼져 있으면 게시하지 않는다.
+            Log.w(TAG, "알림 권한 없음, 알림 생략: ${e.message}")
+        }
     }
 
      fun sendErrorNotification(routeId: String?, busNo: String?, stationName: String?, message: String) {
@@ -559,7 +559,12 @@ class NotificationHandler(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(createPendingIntent())
             .setAutoCancel(true)
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            // Android 13+ 알림 권한이 꺼져 있으면 게시하지 않는다.
+            Log.w(TAG, "알림 권한 없음, 알림 생략: ${e.message}")
+        }
     }
 
      fun cancelNotification(id: Int) {

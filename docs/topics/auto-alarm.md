@@ -33,9 +33,8 @@
     **음력 변환은 반드시 klc(한국천문연 기준)** — 중국력 기반 변환기는 자오선
     차이로 하루 어긋나는 해가 있음(2027 설날). 정확성은 테스트에서 2025~2027
     확정 공휴일 전체와 대조 검증.
-    **주의**: upstream(월력요항 기반)에 제헌절·노동절이 공휴일처럼 섞여 오므로
-    파싱 시 이름으로 걸러낸다(대체공휴일 포함) — "안 울려서 지각"보다 "울리는"
-    쪽이 안전하다는 원칙. 노동절 휴무 사용자는 커스텀 예외 날짜로 추가
+    **노동절·제헌절**은 [2026년부터 공휴일](https://www.mpm.go.kr/mpm/comm/newsPress/newsPressRelease/?cntId=4250&mode=view)이다.
+    [2027년 월력요항](https://astro.kasi.re.kr/kor/life/post/calendarData?search_year=2027)의 5/3·7/19 대체공휴일은 번들에 포함되며 기존 날짜 캐시와 CDN에 누락되어도 보완한다.
   - `alarm_scheduler.dart`, `alarm_native_bridge.dart`, `alarm_state.dart`, `alarm_cache.dart`
 - `services/settings_service.dart` — `customExcludeDates` (SharedPreferences 영구 저장)
 
@@ -59,7 +58,8 @@
 - **공휴일 제외는 네이티브 경로에도 적용**: Flutter가 `excluded_dates` prefs 키(JSON,
   "yyyy-MM-dd")로 2개월치 제외 날짜를 내려두고, `excludeHolidays` 플래그가 인텐트
   extras로 왕복한다. `AutoAlarmScheduleCalculator.findNextTargetTime`이 해당 날짜를
-  스킵한다(탐색 창 60일). 앱을 1개월 이상 안 열면 목록이 낡을 수 있다(우아한 저하).
+  스킵한다(탐색 창 60일). 노동절·제헌절 및 2027년 두 확정 대체일은 앱이 오래
+  실행되지 않아 목록이 낡았어도 등록·재부팅·발화 시 네이티브가 오프라인에서 확인한다.
 - **알람 등록은 `AutoAlarmScheduleCalculator.scheduleExactAlarm`으로만**: Android
   12+(API 31+)에서는 사용자 승인형 `SCHEDULE_EXACT_ALARM`만 선언한다. 권한이
   허용되지 않은 경우 `setAndAllowWhileIdle`(부정확)로 저하해 알람 소실을 막는다.
@@ -74,9 +74,10 @@
   현재 시각만 기준으로 계산하면 아직 미래인 오늘 본 시각을 같은 회차로 다시 선택해
   3~5초 간격 재발화 루프가 생기므로, `findNextTargetTimeAfterOccurrence`를 사용한다.
 - **발화 시점 공휴일 게이트**(`HolidayGate`): 스케줄 등록 후 지정된 임시공휴일 대응.
-  1단계 — AlarmReceiver가 저장된 excluded_dates를 동기 확인, 해당하면 추적 생략 +
+  1단계 — AlarmReceiver가 저장된 excluded_dates를 실제 예약일 기준으로 동기 확인, 해당하면 추적 생략 +
   다음 알람만 체인. 2단계 — BusAlertService가 FGS 시작 후 CDN을 신선 조회(3초
-  타임아웃)해서 공휴일로 확인되면 자동알람 중단. 조회 실패는 알람을 막지 않는다.
+  타임아웃)해서 실제 예약일이 공휴일로 확인되면 자동알람 중단. 조회 실패는
+  이미 알려진 제외일 이외의 알람을 막지 않는다.
 
 ## 동작 규칙
 

@@ -31,6 +31,7 @@ import '../utils/home_search_result_sync.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/permission_service.dart';
 import 'home_widgets.dart';
+import '../widgets/commute_section.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -47,8 +48,12 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _refreshTimer;
   final List<BusStop> _favoriteStops = [];
   List<BusStop> _nearbyStops = [];
+
+  /// 당겨서 새로고침할 때 출퇴근 카드의 도착 정보도 다시 불러오게 한다.
+  int _commuteRefreshToken = 0;
   BusStop? _selectedStop;
   List<BusArrival> _busArrivals = [];
+  int _arrivalGeneration = 0;
   final Map<String, List<BusArrival>> _stationArrivals = {};
   final Map<String, BusRouteType> _routeTypeCache = {};
   List<FavoriteBus> _favoriteBuses = [];
@@ -148,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _commuteRefreshToken++;
     });
     try {
       await _loadFavoriteBuses();
@@ -318,56 +324,39 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadBusArrivals() async {
-    if (_selectedStop == null) {
-      if (mounted) {
-        setState(() {
-          _busArrivals = [];
-          _isLoading = false;
-        });
-      }
+    if (!mounted) return;
+    final generation = ++_arrivalGeneration;
+    final stop = _selectedStop;
+    if (stop == null) {
+      setState(() {
+        _busArrivals = [];
+        _isLoading = false;
+      });
       return;
     }
-    final String busStationId = _selectedStop!.stationId ?? _selectedStop!.id;
-    if (mounted) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
-    }
+    // A → B → A 또는 당겨서 새로고침 중에도 최신 정류장 요청만 반영한다.
+    bool isCurrent() => mounted && generation == _arrivalGeneration &&
+        identical(stop, _selectedStop);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
-      await _loadSelectedStationData(busStationId);
+      final arrivals = await ApiService.getStationInfo(stop.stationId ?? stop.id);
+      if (!isCurrent()) return;
+      setState(() {
+        _stationArrivals[stop.id] = arrivals;
+        _busArrivals = arrivals;
+        _isLoading = false;
+      });
+      _loadRouteDetailsInBackground(arrivals);
       _loadOtherStationsInBackground();
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
-        });
-      }
-    }
-  }
-
-  Future<void> _loadSelectedStationData(String busStationId) async {
-    try {
-      final stopArrivals = await ApiService.getStationInfo(busStationId);
-
-      // UI 업데이트
-      if (mounted && _selectedStop != null) {
-        setState(() {
-          _stationArrivals[_selectedStop!.id] = stopArrivals;
-          _busArrivals = stopArrivals;
-          _isLoading = false;
-        });
-      }
-
-      _loadRouteDetailsInBackground(stopArrivals);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
-        });
-      }
+      if (!isCurrent()) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = '버스 도착 정보를 불러오는 데 실패했습니다: $e';
+      });
     }
   }
 
@@ -683,6 +672,21 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           _buildAutoAlarmChips(alarms),
           const SizedBox(height: 8),
+          HomeSectionHeader(
+            title: '출퇴근',
+            icon: Icons.commute_rounded,
+            iconColor: colorScheme.primary,
+          ),
+          const SizedBox(height: 8),
+          CommuteSection(
+            suggestions: [
+              for (final stop in _favoriteStops) stop.copyWith(isFavorite: true),
+              ..._nearbyStops,
+            ],
+            nearestStop: _nearbyStops.isNotEmpty ? _nearbyStops.first : null,
+            refreshToken: _commuteRefreshToken,
+          ),
+          const SizedBox(height: 12),
           StationLoadingWidget(
             onNearbyStopsLoaded: _onNearbyStopsLoaded,
             onFavoriteStopsLoaded: _onFavoriteStopsLoaded,
@@ -856,7 +860,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildAlarmTab() {
-    return const AlarmScreen();
+    return AlarmScreen(isVisible: _tabController.index == 3);
   }
 
   // Material 3 Expressive Floating Navigation Item
