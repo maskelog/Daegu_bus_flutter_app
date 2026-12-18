@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../utils/daegu_tls.dart';
 import '../utils/precision_vehicle_id.dart';
 
 /// 대구시 버스정보 웹(businfo.daegu.go.kr)의 "초정밀 버스"가 쓰는 위치 서버.
@@ -30,21 +31,18 @@ class AccubusApi {
            retryAfter ??
            (client == null ? _productionHoldoff : AccubusRetryAfter());
 
-  /// 서버가 TLS 체인에 엉뚱한 중간 인증서(코드 서명용)를 보내서, 브라우저와 달리 빠진
-  /// 인증서를 스스로 받아 오지 않는 앱에서는 검증이 실패한다. 실제 발급자인 공개 중간
-  /// 인증서를 이 서버 요청에만 신뢰 목록으로 더한다. 루트는 기기의 GlobalSign Root R3,
-  /// 호스트 이름 검증도 그대로다(검증을 끄지 않는다).
+  /// 서버가 TLS 체인에 엉뚱한 중간 인증서(코드 서명용)를 보내고, 2026-12-16부터는
+  /// 구형 기기에 없는 GlobalSign Root R46 체인을 쓴다. 필요한 공개 인증서를 이 서버
+  /// 요청에만 신뢰 목록으로 더한다(검증·호스트 이름 확인은 끄지 않는다). daegu_tls.dart 참고.
   static http.Client _defaultClient() {
     try {
-      final context = SecurityContext(withTrustedRoots: true)
-        ..setTrustedCertificatesBytes(utf8.encode(_globalSignGccR3DvTls2020));
-      final httpClient = HttpClient(context: context)
+      final httpClient = HttpClient(context: daeguSecurityContext())
         ..maxConnectionsPerHost = 4
         ..connectionTimeout = _timeout
         ..userAgent = 'DaeguBusApp';
       return IOClient(httpClient);
     } catch (e) {
-      debugPrint('[accubus] 중간 인증서 추가 실패: $e');
+      debugPrint('[accubus] 인증서 추가 실패: $e');
       return http.Client();
     }
   }
@@ -640,37 +638,3 @@ class PrecisionBusTracker extends ChangeNotifier {
     super.dispose();
   }
 }
-
-/// GlobalSign GCC R3 DV TLS CA 2020 (발급자 GlobalSign Root CA - R3, 2029-03-18 만료)
-/// SHA-256 76:25:38:43:95:09:C4:11:C4:37:D3:C5:67:56:3E:13:78:67:12:81:FC:4A:14:64:AD:D0:31:87:08:43:67:6E
-/// businfo.daegu.go.kr:8095가 체인에 함께 보내는 것과 같은 공개 인증서다.
-const _globalSignGccR3DvTls2020 = '''
------BEGIN CERTIFICATE-----
-MIIEsDCCA5igAwIBAgIQd70OB0LV2enQSdd00CpvmjANBgkqhkiG9w0BAQsFADBM
-MSAwHgYDVQQLExdHbG9iYWxTaWduIFJvb3QgQ0EgLSBSMzETMBEGA1UEChMKR2xv
-YmFsU2lnbjETMBEGA1UEAxMKR2xvYmFsU2lnbjAeFw0yMDA3MjgwMDAwMDBaFw0y
-OTAzMTgwMDAwMDBaMFMxCzAJBgNVBAYTAkJFMRkwFwYDVQQKExBHbG9iYWxTaWdu
-IG52LXNhMSkwJwYDVQQDEyBHbG9iYWxTaWduIEdDQyBSMyBEViBUTFMgQ0EgMjAy
-MDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAKxnlJV/de+OpwyvCXAJ
-IcxPCqkFPh1lttW2oljS3oUqPKq8qX6m7K0OVKaKG3GXi4CJ4fHVUgZYE6HRdjqj
-hhnuHY6EBCBegcUFgPG0scB12Wi8BHm9zKjWxo3Y2bwhO8Fvr8R42pW0eINc6OTb
-QXC0VWFCMVzpcqgz6X49KMZowAMFV6XqtItcG0cMS//9dOJs4oBlpuqX9INxMTGp
-6EASAF9cnlAGy/RXkVS9nOLCCa7pCYV+WgDKLTF+OK2Vxw3RUJ/p8009lQeUARv2
-UCcNNPCifYX1xIspvarkdjzLwzOdLahDdQbJON58zN4V+lMj0msg+c0KnywPIRp3
-BMkCAwEAAaOCAYUwggGBMA4GA1UdDwEB/wQEAwIBhjAdBgNVHSUEFjAUBggrBgEF
-BQcDAQYIKwYBBQUHAwIwEgYDVR0TAQH/BAgwBgEB/wIBADAdBgNVHQ4EFgQUDZjA
-c3+rvb3ZR0tJrQpKDKw+x3wwHwYDVR0jBBgwFoAUj/BLf6guRSSuTVD6Y5qL3uLd
-G7wwewYIKwYBBQUHAQEEbzBtMC4GCCsGAQUFBzABhiJodHRwOi8vb2NzcDIuZ2xv
-YmFsc2lnbi5jb20vcm9vdHIzMDsGCCsGAQUFBzAChi9odHRwOi8vc2VjdXJlLmds
-b2JhbHNpZ24uY29tL2NhY2VydC9yb290LXIzLmNydDA2BgNVHR8ELzAtMCugKaAn
-hiVodHRwOi8vY3JsLmdsb2JhbHNpZ24uY29tL3Jvb3QtcjMuY3JsMEcGA1UdIARA
-MD4wPAYEVR0gADA0MDIGCCsGAQUFBwIBFiZodHRwczovL3d3dy5nbG9iYWxzaWdu
-LmNvbS9yZXBvc2l0b3J5LzANBgkqhkiG9w0BAQsFAAOCAQEAy8j/c550ea86oCkf
-r2W+ptTCYe6iVzvo7H0V1vUEADJOWelTv07Obf+YkEatdN1Jg09ctgSNv2h+LMTk
-KRZdAXmsE3N5ve+z1Oa9kuiu7284LjeS09zHJQB4DJJJkvtIbjL/ylMK1fbMHhAW
-i0O194TWvH3XWZGXZ6ByxTUIv1+kAIql/Mt29PmKraTT5jrzcVzQ5A9jw16yysuR
-XRrLODlkS1hyBjsfyTNZrmL1h117IFgntBA5SQNVl9ckedq5r4RSAU85jV8XK5UL
-REjRZt2I6M9Po9QL7guFLu4sPFJpwR1sPJvubS2THeo7SxYoNDtdyBHs7euaGcMa
-D/fayQ==
------END CERTIFICATE-----
-''';

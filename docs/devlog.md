@@ -3317,3 +3317,10 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
 - 앱에서 대구 Accubus 직접 조회를 유지하되 상세 동시 요청·실패 재시도·오래된 움직임 재생을 줄였다. 운행 없음·지연/실패·배치 불가능을 구분하고 야간·확대 글씨에서 운행 상태와 관측 시각을 읽기 쉽게 했다.
 - 홈/잠금/화면 꺼짐/종료 시 초정밀 세션을 끝내고, 복귀 후에는 사용자 조작 전에 재개하지 않는다. 승차·하차 알림 및 배포 설정은 바꾸지 않았다.
 - 모의 요청: 정상 9대·첫 1분 110회(기존과 동일), 최대 동시 상세 40→4, 중지 후 늦은 목록으로 파생된 상세 40→0. 전체 단말 합산 제한을 뜻하지 않는다. 이번 클라우드에서는 Accubus DNS 해석이 되지 않아 운영 위치를 재확인하지 못했다. 기존 304 실기기 기록과 이번 자동 검증은 구분한다. [검증 명령과 데이터 경로](topics/precision-bus.md)
+
+## 2026-12-18: 대구시 버스 서버 인증서 교체(GlobalSign Root R46) 대응
+
+- 증상: S9+(Android 10)에서 도착 정보 없음, 노선 정류장 0개, 초정밀 조회 실패. 네이티브는 `Trust anchor for certification path not found`, Dart는 `CERTIFICATE_VERIFY_FAILED`.
+- 원인: businfo·accubus 서버 인증서가 `GlobalSign GCC R46 DV TLS CA 2025` → `GlobalSign Root R46` 체인으로 교체됨(발급 2026-12-16). Android 10 기기에는 R46 루트가 없다. 앱 변경과 무관: PR #3 이전 커밋(1b5f8cf) 빌드와 Codex 빌드(pr4precision)도 같은 기기에서 같은 오류로 실패함을 확인했다.
+- 수정: `res/raw/globalsign_root_r46.pem` + network_security_config에서 두 대구 서버만 R46 루트를 추가 신뢰(기기 루트 유지). Dart는 `lib/utils/daegu_tls.dart`의 SecurityContext를 accubus·DioClient·노선 상세 직접 조회에 적용. accubus가 잘못 보내는 중간 인증서 문제 때문에 R46 중간 인증서도 포함하고, 예전 R3 2020 중간 인증서도 남겼다. 검증은 끄지 않는다.
+- 확인: 기기 루트 없이 번들 인증서만으로 두 서버 HTTP 200. S9+에서 도착 정보 표시, 304번 정류장 112개, 초정밀 "목록 2대 · 지도 11대", 지도 "초정밀 위치 12/13대 확인", 인증서 오류 0건. flutter test 166개 통과.
