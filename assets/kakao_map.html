@@ -340,9 +340,8 @@
 
 <body>
     <div id="map"></div>
-    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=YOUR_KAKAO_API_KEY&libraries=services"
-        onload="if(window.sendMessageToFlutter){sendMessageToFlutter('mapLoaded', {})} else {window.__kakaoLoaded__=true;}"
-        onerror="console.error('카카오맵 스크립트 로드 실패')"></script>
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=YOUR_KAKAO_API_KEY&libraries=services&autoload=false"
+        onerror="window.__kakaoLoadFailed__=true;"></script>
     <script>
         // 전역 변수 선언
         var map;
@@ -816,11 +815,6 @@
             }
         }
 
-        // Kakao SDK가 먼저 로드되었고, 브리지가 늦게 준비되는 경우 대비
-        if (window.__kakaoLoaded__ && window.mapEvent) {
-            sendMessageToFlutter('mapLoaded', {});
-        }
-
         // Flutter에서 호출할 전역 함수들
         window.initMap = initMap;
         window.addCurrentLocationMarker = addCurrentLocationMarker;
@@ -846,6 +840,17 @@
         window.clearBusMarkers = clearBusMarkers;
         window.moveToLocation = moveToLocation;
         window.updateStationBusInfo = updateStationBusInfo;
+
+        // sdk.js 다운로드 완료와 지도 생성자 준비 완료는 서로 다른 시점이다.
+        // 모든 전역 함수를 등록한 뒤 SDK의 실제 로딩 완료 콜백을 기다린다.
+        if (window.__kakaoLoadFailed__ || !window.kakao || !window.kakao.maps ||
+            typeof window.kakao.maps.load !== 'function') {
+            sendMessageToFlutter('mapError', { error: '카카오맵 SDK를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.' });
+        } else {
+            kakao.maps.load(function () {
+                sendMessageToFlutter('mapLoaded', {});
+            });
+        }
     </script>
 </body>
 

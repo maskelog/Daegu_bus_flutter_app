@@ -15,8 +15,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Timer
-import java.util.TimerTask
 import kotlin.math.min
 import com.devground.daegubus.MainActivity
 import com.devground.daegubus.R
@@ -37,11 +35,12 @@ class StationTrackingService : Service() {
         const val ACTION_STOP_TRACKING = "com.devground.daegubus.action.STOP_STATION_TRACKING"
         const val EXTRA_STATION_ID = "com.devground.daegubus.extra.STATION_ID"
         const val EXTRA_STATION_NAME = "com.devground.daegubus.extra.STATION_NAME"
+        private const val TRACKING_INTERVAL_MS = 15_000L
     }
 
     // 서비스의 작업을 위한 코루틴 스코프 (메인 스레드 + SupervisorJob)
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private var trackingTimer: Timer? = null // 주기적인 업데이트를 위한 타이머
+    private var trackingJob: Job? = null
     private lateinit var busApiService: BusApiService // 버스 API 호출을 위한 서비스
     private var currentStationId: String? = null // 현재 추적 중인 정류장 ID
     private var currentStationName: String? = null // 현재 추적 중인 정류장 이름
@@ -109,39 +108,41 @@ class StationTrackingService : Service() {
 
     // 내부적으로 추적을 시작하는 로직
     private fun startTrackingInternal(stationId: String, stationName: String) {
-        // 이미 타이머가 실행 중이면 취소하고 새로 시작
-        if (trackingTimer != null) {
-            Log.w(TAG, "이미 타이머가 실행 중입니다. 기존 타이머를 취소하고 새로 시작합니다.")
-            trackingTimer?.cancel()
+        if (trackingJob != null) {
+            Log.w(TAG, "이미 반복 작업이 실행 중입니다. 기존 작업을 취소하고 새로 시작합니다.")
+            trackingJob?.cancel()
         }
         Log.i(TAG, "정류장 추적 시작: ID=$stationId, 이름=$stationName")
         currentStationId = stationId
         currentStationName = stationName
 
-        // 추적 시작 즉시 첫 번째 데이터 업데이트 및 알림 표시 실행
-        fetchAndNotify()
+        // 네트워크 응답 전에 먼저 포그라운드로 전환한다.
+        if (!showStationTrackingNotification(stationName, emptyList(), isLoading = true)) {
+            stopTrackingInternal()
+            stopSelf()
+            return
+        }
 
-        // 타이머 설정 (예: 15초마다 도착 정보 업데이트)
-        trackingTimer = Timer()
-        trackingTimer?.scheduleAtFixedRate(object : TimerTask() {
-            override fun run() {
-                fetchAndNotify() // 주기적으로 fetchAndNotify 호출
+        // 한 작업에서 순차 조회해 요청이 겹치지 않고 중지 시 함께 취소된다.
+        trackingJob = serviceScope.launch {
+            while (isActive) {
+                fetchAndNotify(stationId, stationName)
+                delay(TRACKING_INTERVAL_MS)
             }
-        }, 15000, 15000) // 15초 후에 첫 실행, 이후 15초 간격으로 반복
+        }
     }
 
     // 내부적으로 추적을 중지하는 로직
     private fun stopTrackingInternal() {
-        Log.i(TAG, "정류장 추적 중지 시도: ID=$currentStationId, 타이머=${if (trackingTimer != null) "있음" else "없음"}")
+        Log.i(TAG, "정류장 추적 중지 시도: ID=$currentStationId, 반복작업=${if (trackingJob != null) "있음" else "없음"}")
 
         try {
-            // 타이머 취소
-            if (trackingTimer != null) {
-                trackingTimer?.cancel()
-                trackingTimer = null
-                Log.d(TAG, "타이머 취소 완료")
+            if (trackingJob != null) {
+                trackingJob?.cancel()
+                trackingJob = null
+                Log.d(TAG, "반복 작업 취소 완료")
             } else {
-                Log.d(TAG, "취소할 타이머가 없음")
+                Log.d(TAG, "취소할 반복 작업이 없음")
             }
 
             // 알림 취소 시도 - 명시적으로 Foreground 상태도 중단
@@ -156,13 +157,8 @@ class StationTrackingService : Service() {
 
                 // 포그라운드 서비스 중단
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        Log.d(TAG, "Foreground 서비스 중단 완료 (Android N+)")
-                    } else {
-                        stopForeground(true)
-                        Log.d(TAG, "Foreground 서비스 중단 완료 (레거시)")
-                    }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    Log.d(TAG, "Foreground 서비스 중단 완료")
                 } catch (e: Exception) {
                     Log.e(TAG, "Foreground 서비스 중단 중 오류: ${e.message}")
                 }
@@ -186,36 +182,24 @@ class StationTrackingService : Service() {
             // 오류가 발생해도 추적 정보는 반드시 초기화
             currentStationId = null
             currentStationName = null
-            trackingTimer = null
+            trackingJob = null
         }
     }
 
     // 서버에서 도착 정보를 가져와서 알림을 업데이트하는 함수
-    private fun fetchAndNotify() {
-        val stationId = currentStationId
-        val stationName = currentStationName
-        // 추적 중인 정류장 정보가 없으면 중단
-        if (stationId == null || stationName == null) {
-            Log.w(TAG, "추적 중인 정류장 정보가 없어 fetchAndNotify 중단")
-            return
-        }
-
-        // 코루틴을 사용하여 백그라운드에서 API 호출
-        serviceScope.launch {
-            try {
-                Log.d(TAG, "[$stationId] 도착 정보 업데이트 시작...")
-                // API 서비스를 통해 해당 정류장의 도착 정보(JSON 문자열)를 가져옴
-                val arrivalJsonString = busApiService.getStationInfo(stationId)
-                // 가져온 JSON 문자열을 파싱하여 도착 정보 리스트로 변환
-                val arrivals = parseStationArrivals(arrivalJsonString)
-                Log.d(TAG, "[$stationId] 파싱된 도착 정보: ${arrivals.size}개 버스")
-                // 파싱된 도착 정보를 사용하여 알림을 표시하거나 업데이트
-                showStationTrackingNotification(stationName, arrivals)
-            } catch (e: Exception) {
-                Log.e(TAG, "[$stationId] 도착 정보 업데이트 중 오류: ${e.message}", e)
-                // 오류 발생 시, 알림에 오류 상태를 표시 (선택적)
-                 showStationTrackingNotification(stationName, emptyList(), isError = true)
-            }
+    private suspend fun fetchAndNotify(stationId: String, stationName: String) {
+        try {
+            val arrivalJsonString = busApiService.getStationInfo(stationId)
+            currentCoroutineContext().ensureActive()
+            val arrivals = parseStationArrivals(arrivalJsonString)
+            Log.d(TAG, "[$stationId] 파싱된 도착 정보: ${arrivals.size}개 버스")
+            showStationTrackingNotification(stationName, arrivals)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.e(TAG, "[$stationId] 도착 정보 업데이트 중 오류: ${e.message}", e)
+            showStationTrackingNotification(stationName, emptyList(), isError = true)
         }
     }
 
@@ -280,14 +264,22 @@ class StationTrackingService : Service() {
     }
 
     // 진행 중인 정류장 추적 알림을 표시하거나 업데이트하는 함수
-    private fun showStationTrackingNotification(stationName: String, arrivals: List<ParsedArrivalInfo>, isError: Boolean = false) {
+    private fun showStationTrackingNotification(
+        stationName: String,
+        arrivals: List<ParsedArrivalInfo>,
+        isError: Boolean = false,
+        isLoading: Boolean = false
+    ): Boolean {
         try {
             val currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             val title = "$stationName 도착 정보 ($currentTime)"
             val bodyText: String
             val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(title)
 
-            if (isError) {
+            if (isLoading) {
+                bodyText = "도착 정보 불러오는 중"
+                inboxStyle.addLine("잠시 후 실시간 도착 정보를 표시합니다.")
+            } else if (isError) {
                 bodyText = "정보 불러오기 실패"
                 inboxStyle.addLine("도착 정보를 가져오는 중 오류가 발생했습니다.")
             } else if (arrivals.isEmpty()) {
@@ -319,7 +311,7 @@ class StationTrackingService : Service() {
             )
 
             val builder = NotificationCompat.Builder(this, CHANNEL_STATION_TRACKING)
-                .setSmallIcon(R.drawable.ic_bus_notification)
+                .setSmallIcon(R.drawable.notification_icon)
                 .setContentTitle(title)
                 .setContentText(bodyText)
                 .setStyle(inboxStyle)
@@ -336,18 +328,13 @@ class StationTrackingService : Service() {
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
 
-            // 알림 먼저 생성
-            val notification = builder.build()
-
-            // 포그라운드 서비스 시작 전에 알림 먼저 표시
-            val notificationManager = NotificationManagerCompat.from(this)
-            notificationManager.notify(STATION_TRACKING_NOTIFICATION_ID, notification)
-
-            // 포그라운드 서비스 시작
-            startForeground(STATION_TRACKING_NOTIFICATION_ID, notification)
+            // 권한이 꺼져도 서비스 승격에는 알림 객체가 필요하다. 별도 notify는 필요 없다.
+            startForeground(STATION_TRACKING_NOTIFICATION_ID, builder.build())
             Log.d(TAG, "정류장 추적 알림 표시/업데이트 완료 (Foreground): $stationName")
+            return true
         } catch (e: Exception) {
             Log.e(TAG, "정류장 추적 알림 표시 중 오류: ${e.message}", e)
+            return false
         }
     }
 

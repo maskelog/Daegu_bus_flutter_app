@@ -76,8 +76,8 @@ class HomeSearchBar extends StatelessWidget {
                 ),
               ],
               child: Container(
-                width: 50,
-                height: 50,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: colorScheme.surfaceContainerHigh,

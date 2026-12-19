@@ -14,6 +14,7 @@ import '../models/bus_arrival.dart';
 import '../models/bus_info.dart';
 import 'map_widgets.dart';
 import '../utils/debouncer.dart';
+import '../widgets/home_search_bar.dart';
 
 const String _kakaoJsApiKeyFromDefine = String.fromEnvironment(
   'KAKAO_JS_API_KEY',
@@ -229,7 +230,7 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   @override
   bool get wantKeepAlive => true;
   static const double _defaultMapLat = 35.8714;
@@ -237,6 +238,9 @@ class _MapScreenState extends State<MapScreen>
   static const Duration _nearbyCacheTtl = Duration(seconds: 90);
   static const Duration _stationInfoCacheTtl = Duration(seconds: 45);
   static const Duration _stationInfoRefreshGap = Duration(seconds: 8);
+  static const int _nearbyCacheLimit = 12;
+  static const int _stationInfoCacheLimit = 24;
+  static const int _stationIdCacheLimit = 100;
 
   late WebViewController _webViewController;
   Position? _currentPosition;
@@ -244,7 +248,6 @@ class _MapScreenState extends State<MapScreen>
   List<RouteStation> _routeStations = [];
   Timer? _busPositionTimer;
   Timer? _searchThrottleTimer;
-  Timer? _kakaoInitFallbackTimer;
   bool _kakaoSdkLoaded = false;
   final Debouncer _mapSearchDebouncer =
       Debouncer(delay: const Duration(milliseconds: 350));
@@ -260,6 +263,7 @@ class _MapScreenState extends State<MapScreen>
   int _stationInfoRequestSequence = 0;
   bool _isLoading = true;
   bool _mapReady = false;
+  bool _isAppVisible = true;
   bool _gpsReady = false;
   bool _mapInitialized = false;
   bool _initializedWithFallbackPosition = false;
@@ -288,8 +292,54 @@ class _MapScreenState extends State<MapScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     debugPrint('[mapInit] MapScreen initState');
     _initializeMap();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _clearRuntimeCaches();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _isAppVisible = true;
+      if (widget.routeId != null && _mapReady && _busPositionTimer == null) {
+        _startBusPositionTracking();
+      }
+      return;
+    }
+
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _isAppVisible = false;
+      _busPositionTimer?.cancel();
+      _busPositionTimer = null;
+      _clearRuntimeCaches();
+    }
+  }
+
+  void _trimOldest<K, V>(Map<K, V> cache, int limit) {
+    while (cache.length > limit) {
+      cache.remove(cache.keys.first);
+    }
+  }
+
+  void _trimRuntimeCaches() {
+    _trimOldest(_nearbyCache, _nearbyCacheLimit);
+    _trimOldest(_stationInfoCache, _stationInfoCacheLimit);
+    _trimOldest(_stationInfoLastRequestedAt, _stationInfoCacheLimit);
+    _trimOldest(_stationIdCache, _stationIdCacheLimit);
+  }
+
+  void _clearRuntimeCaches() {
+    _nearbyCache.clear();
+    _stationInfoCache.clear();
+    _stationInfoLastRequestedAt.clear();
+    _stationIdCache.clear();
   }
 
   @override
@@ -348,7 +398,7 @@ class _MapScreenState extends State<MapScreen>
       unawaited(_refreshCurrentPosition(initTrace));
     } catch (e) {
       debugPrint('[$initTrace] 지도 화면 초기화 실패: $e');
-      if (mounted) {
+      if (mounted && _isAppVisible) {
         setState(() {
           _errorMessage = '지도 초기화 중 오류가 발생했습니다: $e';
           _isLoading = false;
@@ -478,6 +528,24 @@ class _MapScreenState extends State<MapScreen>
               bottomInset: widget.bottomInset,
             ),
           if (_actionStation != null) _buildStationActionCard(context),
+          // push로 열린 경우(탭 임베드가 아님)에만 자체 뒤로가기 버튼 표시
+          if (widget.onShowStationOnHome == null)
+            Positioned(
+              top: 0,
+              left: 16,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: HeaderCircleButton(
+                    icon: Icons.arrow_back_rounded,
+                    semanticLabel: '뒤로가기',
+                    semanticHint: '이전 화면으로 이동',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -591,14 +659,6 @@ class _MapScreenState extends State<MapScreen>
       _mapReady = true;
     });
 
-    _kakaoInitFallbackTimer?.cancel();
-    _kakaoInitFallbackTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted && !_kakaoSdkLoaded) {
-        debugPrint('[kakaoFallback] mapLoaded 미수신 → fallback initMap 실행');
-        _onKakaoSdkLoaded();
-      }
-    });
-
     if (widget.routeId != null) {
       _startBusPositionTracking();
     }
@@ -607,11 +667,10 @@ class _MapScreenState extends State<MapScreen>
     _tryInitializeKakaoMap();
   }
 
-  // Kakao SDK 로드 완료(mapLoaded) 또는 fallback 타이머에서 호출
+  // kakao.maps.load 콜백에서 보낸 mapLoaded 이벤트에서만 호출
   void _onKakaoSdkLoaded() {
     if (_kakaoSdkLoaded) return;
     _kakaoSdkLoaded = true;
-    _kakaoInitFallbackTimer?.cancel();
 
     // GPS도 준비됐으면 즉시 initMap, 아직이면 GPS 완료 시 _tryInitializeKakaoMap에서 처리
     _tryInitializeKakaoMap();
@@ -818,7 +877,10 @@ class _MapScreenState extends State<MapScreen>
       debugPrint(
         '[$effectiveTraceId] findNearby native returned ${stations.length}개 (radius=$radiusMeters)',
       );
-      _nearbyCache[cacheKey] = _TimedCacheEntry(stations, DateTime.now());
+      if (mounted && _isAppVisible) {
+        _nearbyCache[cacheKey] = _TimedCacheEntry(stations, DateTime.now());
+        _trimRuntimeCaches();
+      }
       return stations;
     }).catchError((Object error, StackTrace stackTrace) {
       debugPrint('[$effectiveTraceId] findNearby native call failed: $error');
@@ -894,7 +956,11 @@ class _MapScreenState extends State<MapScreen>
     _stationInfoLastRequestedAt[stationId] = DateTime.now();
 
     final future = ApiService.getStationInfo(stationId).then((arrivals) {
-      _stationInfoCache[stationId] = _TimedCacheEntry(arrivals, DateTime.now());
+      if (mounted) {
+        _stationInfoCache[stationId] =
+            _TimedCacheEntry(arrivals, DateTime.now());
+        _trimRuntimeCaches();
+      }
       return arrivals;
     }).whenComplete(() {
       _stationInfoInFlight.remove(stationId);
@@ -940,7 +1006,7 @@ class _MapScreenState extends State<MapScreen>
       switch (type) {
         case 'mapLoaded':
           debugPrint('카카오 SDK 로드 완료');
-          if (_mapReady) _onKakaoSdkLoaded();
+          _onKakaoSdkLoaded();
           break;
         case 'mapReady':
           debugPrint('지도 초기화 완료 → relayout 및 인셋 적용');
@@ -1506,6 +1572,7 @@ class _MapScreenState extends State<MapScreen>
             stationId = resolvedStationId;
             selectedStation = chosen;
             _stationIdCache[stationName] = stationId;
+            _trimRuntimeCaches();
           }
         }
       }
@@ -1689,6 +1756,7 @@ class _MapScreenState extends State<MapScreen>
     if (widget.routeId == null) return;
 
     // 90초마다 버스 위치 업데이트 (부하 더욱 감소)
+    _busPositionTimer?.cancel();
     _busPositionTimer = Timer.periodic(const Duration(seconds: 90), (timer) {
       _updateBusPositions();
     });
@@ -1743,10 +1811,11 @@ class _MapScreenState extends State<MapScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _busPositionTimer?.cancel();
     _searchThrottleTimer?.cancel();
-    _kakaoInitFallbackTimer?.cancel();
     _mapSearchDebouncer.dispose();
+    _clearRuntimeCaches();
     super.dispose();
   }
 }

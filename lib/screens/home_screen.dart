@@ -39,7 +39,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
   bool _isLoading = true;
@@ -50,6 +50,11 @@ class _HomeScreenState extends State<HomeScreen>
   BusStop? _selectedStop;
   List<BusArrival> _busArrivals = [];
   final Map<String, List<BusArrival>> _stationArrivals = {};
+  // 선택 정류장 외 근처·즐겨찾기 정류장은 이 간격보다 오래된 것만 다시 조회한다.
+  // 60초 자동 갱신마다 정류장 전체를 조회하지 않게 한다.
+  static const Duration _otherStationRefreshInterval = Duration(minutes: 5);
+  final Map<String, DateTime> _otherStationLoadedAt = {};
+  bool _isInForeground = true;
   final Map<String, BusRouteType> _routeTypeCache = {};
   List<FavoriteBus> _favoriteBuses = [];
   bool _mapPermissionGranted = false;
@@ -79,17 +84,13 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(
         length: 4, vsync: this, initialIndex: 2); // 4 tabs: 지도, 노선도, 홈, 알람
     final alarmService = Provider.of<AlarmService>(context, listen: false);
     alarmService.initialize();
     alarmService.addListener(_onAlarmChanged);
     _initializeData();
-    unawaited(
-      MapScreen.preloadKakaoMapHtml().catchError((Object e, StackTrace st) {
-        debugPrint('Kakao 지도 HTML 사전 로드 실패: $e');
-      }),
-    );
     _checkMapPermission();
     _loadBannerAd();
   }
@@ -125,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     Provider.of<AlarmService>(context, listen: false)
         .removeListener(_onAlarmChanged);
@@ -132,6 +134,19 @@ class _HomeScreenState extends State<HomeScreen>
     _refreshTimer?.cancel();
     _bannerAd?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 백그라운드에서는 자동 갱신을 멈추고, 돌아오면 바로 새로 조회한다.
+    final wasInForeground = _isInForeground;
+    _isInForeground = state == AppLifecycleState.resumed;
+    if (!_isInForeground) {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+    } else if (!wasInForeground) {
+      _loadBusArrivals();
+    }
   }
 
   void _onAlarmChanged() {
@@ -323,6 +338,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadBusArrivals() async {
+    // 근처 정류장 자동 선택·검색·알람 칩 등 어느 경로로 정류장이 정해져도
+    // 60초 자동 갱신이 돌게 한다. 정류장이 없으면 타이머를 멈춘다.
+    _setupPeriodicRefresh();
     if (_selectedStop == null) {
       if (mounted) {
         setState(() {
@@ -421,10 +439,15 @@ class _HomeScreenState extends State<HomeScreen>
   void _loadOtherStationsInBackground() {
     Future.microtask(() async {
       final allStops = [..._nearbyStops, ..._favoriteStops];
+      final now = DateTime.now();
       final otherStops = allStops
           .where(
               (stop) => _selectedStop == null || stop.id != _selectedStop!.id)
-          .toList();
+          .where((stop) {
+        final loadedAt = _otherStationLoadedAt[stop.id];
+        return loadedAt == null ||
+            now.difference(loadedAt) >= _otherStationRefreshInterval;
+      }).toList();
       const batchSize = 5;
       for (int i = 0; i < otherStops.length; i += batchSize) {
         final batch = otherStops.skip(i).take(batchSize);
@@ -433,6 +456,7 @@ class _HomeScreenState extends State<HomeScreen>
             final stationId = stop.stationId ?? stop.id;
             if (stationId.isNotEmpty) {
               final arrivals = await ApiService.getStationInfo(stationId);
+              _otherStationLoadedAt[stop.id] = DateTime.now();
               if (mounted) {
                 setState(() => _stationArrivals[stop.id] = arrivals);
               }
@@ -449,11 +473,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _setupPeriodicRefresh() {
-    _refreshTimer?.cancel();
-    _refreshTimer = _selectedStop != null
-        ? Timer.periodic(
-            const Duration(seconds: 60), (timer) => _loadBusArrivals())
-        : null;
+    if (_selectedStop == null || !_isInForeground) {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+      return;
+    }
+    // 타이머 콜백도 _loadBusArrivals를 부르므로, 돌고 있는 타이머는 그대로 둔다.
+    if (_refreshTimer?.isActive ?? false) return;
+    _refreshTimer = Timer.periodic(
+        const Duration(seconds: 60), (timer) => _loadBusArrivals());
   }
 
   Color _getBusColor(
@@ -489,9 +517,8 @@ class _HomeScreenState extends State<HomeScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: HomeSearchBar(
-                hintText: _tabController.index == 1
-                    ? '버스 노선 번호 검색'
-                    : '버스 또는 정류장 검색',
+                hintText:
+                    _tabController.index == 1 ? '버스 노선 번호 검색' : '버스 또는 정류장 검색',
                 onSearchTap: () async {
                   HapticFeedback.lightImpact();
                   final isRouteTab = _tabController.index == 1;
@@ -558,8 +585,12 @@ class _HomeScreenState extends State<HomeScreen>
                     builder: (context, _) => IndexedStack(
                       index: _tabController.index,
                       children: [
-                        _buildMapScreen(),
-                        _buildMapTab(),
+                        _tabController.index == 0
+                            ? _buildMapScreen()
+                            : const SizedBox.shrink(),
+                        _tabController.index == 1
+                            ? _buildMapTab()
+                            : const SizedBox.shrink(),
                         _buildHomeTab(),
                         _buildAlarmTab(),
                       ],
@@ -1039,6 +1070,3 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 }
-
-
-

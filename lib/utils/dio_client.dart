@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
 import '../main.dart' show logMessage, LogLevel;
+import 'daegu_tls.dart';
 
 /// 네트워크 요청 및 응답을 처리하는 Dio 클라이언트 유틸리티 클래스
 class DioClient {
@@ -29,6 +31,9 @@ class DioClient {
           'Accept': 'application/json',
           'User-Agent': 'DaeguBusApp/1.0'
         }));
+    // 대구시 버스 서버의 GlobalSign R46 체인을 구형 기기에서도 검증한다 (daegu_tls.dart).
+    _dio!.httpClientAdapter =
+        IOHttpClientAdapter(createHttpClient: daeguHttpClient);
 
     // 인터셉터 추가
     _dio!.interceptors.add(LogInterceptor(

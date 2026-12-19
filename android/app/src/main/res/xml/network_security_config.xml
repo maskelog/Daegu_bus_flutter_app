@@ -5,10 +5,20 @@
       <certificates src="system" />
     </trust-anchors>
   </base-config>
+  <!-- 2026-12-16부터 대구시 버스 서버는 GlobalSign Root R46 체인을 쓴다. Android 10 이하 등
+       R46이 없는 기기를 위해 이 서버들에만 공개 루트를 더한다. 기기 루트는 그대로 신뢰한다. -->
   <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="true">businfo.daegu.go.kr</domain>
+    <domain includeSubdomains="true">accubus.daegu.go.kr</domain>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="@raw/globalsign_root_r46" />
+    </trust-anchors>
+  </domain-config>
+  <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="true">kakao.com</domain>
     <domain includeSubdomains="true">kakaocdn.com</domain>
+    <domain includeSubdomains="true">kakaocdn.net</domain>
     <domain includeSubdomains="true">daumcdn.net</domain>
     <domain includeSubdomains="true">daum.net</domain>
   </domain-config>
