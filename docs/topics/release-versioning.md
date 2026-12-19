@@ -6,8 +6,8 @@
 ## 현재 버전
 
 - 사용자 표시 버전(`versionName`): `1.0.4`
-- 다음 업로드용 빌드 번호(`versionCode`): `72`
-- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+72`
+- 다음 업로드용 빌드 번호(`versionCode`): `73`
+- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+73`
 
 ## 배포 상태
 
@@ -37,6 +37,10 @@
 산출물은 `build/app/outputs/bundle/release/daegu-bus-1.0.4-72.aab`이며
 59,157,687바이트다. 이후 Play Console 내부 테스트에 배포됐고(사용자 진행), S25 Ultra(Android 17)에서
 Play 배포본을 검증했다(상태: `검증됨`, 내부 테스트 트랙).
+
+`1.0.4+73`은 72에 노선 지도 실시간 버스 마커 복구와 정류장 DB 갱신(서버 기준, 5,303개,
+`user_version` 5)을 더한 업로드 후보다. 기존 설치본의 정류장 DB는 앱 업데이트 뒤 첫 실행에서
+번들 DB로 교체된다.
 
 릴리스 작업은 아래 상태를 순서대로 기록한다. **빌드 성공은 업로드나 배포 완료를 뜻하지
 않는다.**
