@@ -3151,3 +3151,93 @@ Galaxy Note10+에 `1.0.4+69` 릴리스 서명 APK를 무선 ADB로 설치해 홈
   좌측 상단 뒤로가기 버튼 표시 확인, 탭 시 노선 상세로 정상 복귀 확인.
 - 이 수정을 포함해 `1.0.4+69` AAB(56.4MB)를 재생성했다. Play Console 업로드는
   아직 수행하지 않았다.
+
+## 2026-09-01: 삼성 Now Bar(Live Update) 승격 조건 실기기 검증
+
+외부 블로그(안드로이드 16 Live Update API만 구현하면 One UI 8+에서 서드파티 앱도
+자동으로 Now Bar에 뜬다는 내용)를 근거로, 이미 구현돼 있던 `NotificationHandler.kt`의
+`ProgressStyle` 기반 실시간 추적 알림이 실제로 Now Bar에 승격되는지 Galaxy S25
+Ultra(SM-S938N, Android 17 / One UI 9, 빌드 `CP2A.260605.016.S938NKSUCZZHL`)
+실기기로 검증했다.
+
+### 1차 결과: 승격 안 됨
+
+- 디버그 빌드 로그로 `hasPromotableCharacteristics()=true`를 확인했고, 앱 설정
+  화면의 "실시간 정보(Live Updates)"도 "활성화됨"으로 표시돼 `canPostPromotedNotifications()`도
+  true였다.
+- 그런데도 상태바엔 일반 알림과 동일한 단색 아이콘만 떴다. SystemUI 쪽에서
+  `Key android.progressSegments expected Parcelable[] but value was a
+  java.util.ArrayList` `ClassCastException`이 반복 발생하는 것도 확인했다
+  (androidx.core:core-ktx:1.17.0의 `NotificationCompat.ProgressStyle` Bundle
+  직렬화가 네이티브 리더 기대 타입과 다름). 처음엔 이 예외가 승격 실패 원인으로 보였다.
+- 설정 > 실시간 정보 시스템 목록(성남/네이버지도/당근/배달의민족/Perplexity/카카오T/
+  스타벅스 등)에는 서드파티 앱도 포함돼 있었지만 대구버스는 목록에 없었다.
+
+### 2차 결과: 진짜 원인은 개발자 옵션
+
+블로그 댓글(서재원 답변)에서 확인한 대로, 삼성 갤럭시는 **개발자 옵션 > 추가 설정
+(앱 섹션) > "모든 앱의 실시간 정보 보기"(Real Time Notification Test)**를 켜야
+화이트리스트 미등록 서드파티 앱도 Now Bar에 노출된다. 이 옵션은 해당 기기에
+이미 켜져 있었으나, 껐다 다시 켜서 상태를 갱신하자 즉시 상태바에 파란 알약형
+Now Bar 칩("🚌 3개소전")이 표시됐다. `progressSegments` 예외는 승격 자체를 막는
+원인이 아니었다(승격된 뒤에도 계속 발생 중일 가능성은 남아 있으나 별도 이슈).
+
+### 결론
+
+- 코드/설정은 API 요구사항을 전부 만족한다: `ProgressStyle`, `POST_PROMOTED_NOTIFICATIONS`,
+  `setOngoing`/`setRequestPromotedOngoing`, `hasPromotableCharacteristics`/
+  `canPostPromotedNotifications` 확인 로직까지 모두 정상.
+- 하지만 **일반 사용자(개발자 옵션을 켜지 않은 기기)** 에게 실제로 Now Bar가
+  노출되는지는 이번 검증으로 확인되지 않았다 — 삼성이 앱을 공식 화이트리스트에
+  등록해주기 전까지는 API 구현만으로는 부족할 가능성이 있다. 이 점은 follow-up-status.md에
+  미해결 항목으로 남긴다.
+
+## 2026-12-08: Kakao 지도 SDK 준비 전 초기화 오류 수정
+
+- 연결된 Galaxy S25 Ultra(SM-S938N, Android 17)의 ADB UI 계층에서
+  `지도 로드 오류: kakao.maps.LatLng is not a constructor` 표시를 확인했다.
+- WebView 원격 진단에서 실제 지도 스크립트
+  `http://t1.kakaocdn.net/mapjsapi/js/main/4.5.31/kakao.js`의
+  `net::ERR_CLEARTEXT_NOT_PERMITTED`를 확인했다. 네트워크 보안 설정에는
+  `kakaocdn.com`만 허용돼 실제 `kakaocdn.net` 요청이 차단된 것이 원인이다.
+  실제 CDN 도메인을 허용 목록에 추가했다.
+- bootstrap의 onload와 DOM 로드 1.2초 후 타이머가 SDK 상태를 준비 완료로
+  강제 처리해, 위 차단 상태에서도 `LatLng` 생성자를 호출하는 문제도 수정했다.
+- `autoload=false`와 `kakao.maps.load()` 콜백을 사용해 실제 SDK 준비 후에만
+  `mapLoaded`를 전달한다. Flutter는 DOM보다 먼저 도착한 완료 이벤트도 보관하고,
+  강제 완료 타이머는 제거했다. SDK 다운로드 실패는 `mapError`로 전달한다.
+- `node --test test/kakao_sdk_loading_test.cjs`: 지연 로딩·다운로드 실패·실제 CDN
+  허용 정책을 각각 수정 전 실패로 재현한 뒤 수정 후 3건 통과했다.
+- `flutter analyze`: 이슈 0건.
+- 기존 지도 카드 위젯 테스트는 Windows 앱 제어 정책이 `flutter_tester.exe` 실행을
+  차단해 수행하지 못했다.
+- 별도 패키지 `com.devground.daegubus.mapcheck`의 릴리스 APK로 Galaxy S25
+  Ultra에서 최종 수정본을 검증했다. 업데이트 설치 후 프로세스를 종료·재실행했을 때
+  별도 WebView 진단 조작 없이 지도 타일, 현재 위치, 주변 정류장 마커가 표시됐다.
+  기존 설치본은 서명이 달라 업데이트 설치가 거부됐으며 데이터는 유지했다.
+
+## 2026-12-08: Play 업로드용 1.0.4+71 AAB 생성
+
+- 사용자 요청에 따라 `pubspec.yaml`을 `1.0.4+71`로 변경하고
+  `build_release.ps1`로 서명·난독화 AAB를 생성했다. 지도 CDN 및 SDK 초기화 수정이
+  포함돼 있다.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-71.aab`,
+  59,116,263바이트. 기본 `app-release.aab`와 동일한 파일이다.
+- 번들 내부 manifest에서 패키지 `com.devground.daegubus`, `versionCode=71`,
+  `versionName=1.0.4`를 확인했다. CDN 허용 리소스와 수정 HTML, ProGuard mapping,
+  arm64-v8a/armeabi-v7a/x86_64 native debug symbols 6개를 확인했다.
+- `jarsigner -verify`는 `jar verified`, 종료 코드 0이었다. 자체 서명 인증서와
+  타임스탬프 부재, JarInputStream 엔트리 순서 관련 경고는 출력됐다.
+- SHA-256: `63ad94135992dc3a351cef6be8126b17845abdc78fb87f508d08fbf2003f1969`.
+- 최종 `flutter analyze --no-pub` 이슈 0건, 지도 SDK/CDN 회귀 테스트 3건 통과.
+  Play Console 업로드·배포는 수행하지 않았다.
+
+## 2026-12-12: 정류장 추적 시작과 알림 권한 오류 수정
+
+- 첫 도착 정보 API 응답 전에 로딩 알림으로 포그라운드 전환을 완료한다.
+  한 코루틴에서 순차 조회하고, 중지하거나 정류장을 바꿀 때 기존 요청을 취소한다.
+- Android 알림 권한이 거부·철회되면 일반 도착/오류 알림 게시만 건너뛴다.
+  진행 알림을 별도로 게시하지 않고 정류장 추적 서비스의 startForeground에 전달한다.
+- Flutter 정적 분석, Android 소스 회귀 17건, Kotlin 컴파일·Android 단위 테스트 통과.
+  Android lint는 Windows의 프로젝트 D:와 Pub 캐시 C: 경로 충돌로 실행되지 않았다.
+  실기기·배포는 검증하지 않았고 기존 지도 +71 작업은 유지했다.

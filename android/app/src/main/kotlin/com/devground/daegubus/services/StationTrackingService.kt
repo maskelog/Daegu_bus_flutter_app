@@ -116,14 +116,18 @@ class StationTrackingService : Service() {
         currentStationId = stationId
         currentStationName = stationName
 
-        // 추적 시작 즉시 첫 번째 데이터 업데이트 및 알림 표시 실행
-        fetchAndNotify()
+        // 네트워크 응답 전에 먼저 포그라운드로 전환한다.
+        if (!showStationTrackingNotification(stationName, emptyList(), isLoading = true)) {
+            stopTrackingInternal()
+            stopSelf()
+            return
+        }
 
-        // 프로세스가 cached 상태에서 복귀해도 누락된 실행을 몰아서 수행하지 않는다.
+        // 한 작업에서 순차 조회해 요청이 겹치지 않고 중지 시 함께 취소된다.
         trackingJob = serviceScope.launch {
             while (isActive) {
+                fetchAndNotify(stationId, stationName)
                 delay(TRACKING_INTERVAL_MS)
-                fetchAndNotify()
             }
         }
     }
@@ -183,31 +187,19 @@ class StationTrackingService : Service() {
     }
 
     // 서버에서 도착 정보를 가져와서 알림을 업데이트하는 함수
-    private fun fetchAndNotify() {
-        val stationId = currentStationId
-        val stationName = currentStationName
-        // 추적 중인 정류장 정보가 없으면 중단
-        if (stationId == null || stationName == null) {
-            Log.w(TAG, "추적 중인 정류장 정보가 없어 fetchAndNotify 중단")
-            return
-        }
-
-        // 코루틴을 사용하여 백그라운드에서 API 호출
-        serviceScope.launch {
-            try {
-                Log.d(TAG, "[$stationId] 도착 정보 업데이트 시작...")
-                // API 서비스를 통해 해당 정류장의 도착 정보(JSON 문자열)를 가져옴
-                val arrivalJsonString = busApiService.getStationInfo(stationId)
-                // 가져온 JSON 문자열을 파싱하여 도착 정보 리스트로 변환
-                val arrivals = parseStationArrivals(arrivalJsonString)
-                Log.d(TAG, "[$stationId] 파싱된 도착 정보: ${arrivals.size}개 버스")
-                // 파싱된 도착 정보를 사용하여 알림을 표시하거나 업데이트
-                showStationTrackingNotification(stationName, arrivals)
-            } catch (e: Exception) {
-                Log.e(TAG, "[$stationId] 도착 정보 업데이트 중 오류: ${e.message}", e)
-                // 오류 발생 시, 알림에 오류 상태를 표시 (선택적)
-                 showStationTrackingNotification(stationName, emptyList(), isError = true)
-            }
+    private suspend fun fetchAndNotify(stationId: String, stationName: String) {
+        try {
+            val arrivalJsonString = busApiService.getStationInfo(stationId)
+            currentCoroutineContext().ensureActive()
+            val arrivals = parseStationArrivals(arrivalJsonString)
+            Log.d(TAG, "[$stationId] 파싱된 도착 정보: ${arrivals.size}개 버스")
+            showStationTrackingNotification(stationName, arrivals)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.e(TAG, "[$stationId] 도착 정보 업데이트 중 오류: ${e.message}", e)
+            showStationTrackingNotification(stationName, emptyList(), isError = true)
         }
     }
 
@@ -272,14 +264,22 @@ class StationTrackingService : Service() {
     }
 
     // 진행 중인 정류장 추적 알림을 표시하거나 업데이트하는 함수
-    private fun showStationTrackingNotification(stationName: String, arrivals: List<ParsedArrivalInfo>, isError: Boolean = false) {
+    private fun showStationTrackingNotification(
+        stationName: String,
+        arrivals: List<ParsedArrivalInfo>,
+        isError: Boolean = false,
+        isLoading: Boolean = false
+    ): Boolean {
         try {
             val currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             val title = "$stationName 도착 정보 ($currentTime)"
             val bodyText: String
             val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(title)
 
-            if (isError) {
+            if (isLoading) {
+                bodyText = "도착 정보 불러오는 중"
+                inboxStyle.addLine("잠시 후 실시간 도착 정보를 표시합니다.")
+            } else if (isError) {
                 bodyText = "정보 불러오기 실패"
                 inboxStyle.addLine("도착 정보를 가져오는 중 오류가 발생했습니다.")
             } else if (arrivals.isEmpty()) {
@@ -328,18 +328,13 @@ class StationTrackingService : Service() {
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
 
-            // 알림 먼저 생성
-            val notification = builder.build()
-
-            // 포그라운드 서비스 시작 전에 알림 먼저 표시
-            val notificationManager = NotificationManagerCompat.from(this)
-            notificationManager.notify(STATION_TRACKING_NOTIFICATION_ID, notification)
-
-            // 포그라운드 서비스 시작
-            startForeground(STATION_TRACKING_NOTIFICATION_ID, notification)
+            // 권한이 꺼져도 서비스 승격에는 알림 객체가 필요하다. 별도 notify는 필요 없다.
+            startForeground(STATION_TRACKING_NOTIFICATION_ID, builder.build())
             Log.d(TAG, "정류장 추적 알림 표시/업데이트 완료 (Foreground): $stationName")
+            return true
         } catch (e: Exception) {
             Log.e(TAG, "정류장 추적 알림 표시 중 오류: ${e.message}", e)
+            return false
         }
     }
 

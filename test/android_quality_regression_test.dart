@@ -11,9 +11,51 @@ int _occurrences(String source, String pattern) {
 }
 
 void main() {
+  test('정류장 추적은 첫 조회 전에 포그라운드로 전환하고 중지하면 조회를 취소한다', () {
+    final source = _readAndroidSource(
+      'kotlin/com/devground/daegubus/services/StationTrackingService.kt',
+    );
+    final start = source.indexOf('private fun startTrackingInternal');
+    final stop = source.indexOf('private fun stopTrackingInternal');
+    final fetch = source.indexOf('private suspend fun fetchAndNotify');
+    final startBody = source.substring(start, stop);
+    final stopBody = source.substring(stop, fetch);
+
+    expect(
+      startBody,
+      matches(
+        RegExp(
+          r'isLoading\s*=\s*true[\s\S]*trackingJob = serviceScope\.launch'
+          r'[\s\S]*fetchAndNotify\(stationId, stationName\)\s*'
+          r'delay\(TRACKING_INTERVAL_MS\)',
+        ),
+      ),
+    );
+    expect(stopBody, contains('trackingJob?.cancel()'));
+    expect(
+      source,
+      contains('startForeground(STATION_TRACKING_NOTIFICATION_ID'),
+    );
+    expect(source, isNot(contains('.notify(STATION_TRACKING_NOTIFICATION_ID')));
+    expect(_occurrences(source, 'serviceScope.launch'), 1);
+    expect(source, contains('catch (e: CancellationException)'));
+    expect(_occurrences(source, 'currentCoroutineContext().ensureActive()'), 2);
+  });
+
+  test('도착 및 추적 오류 알림은 권한 예외가 발생해도 추적을 중단하지 않는다', () {
+    final source = _readAndroidSource(
+      'kotlin/com/devground/daegubus/utils/NotificationHandler.kt',
+    );
+    final guardedNotify = RegExp(
+      r'try\s*\{\s*NotificationManagerCompat\.from\(context\)'
+      r'\.notify\(notificationId, builder\.build\(\)\)\s*\}'
+      r'\s*catch \(e: SecurityException\)',
+    );
+    expect(guardedNotify.allMatches(source).length, 2);
+  });
+
   test('bus_api 채널은 책임별 operation으로 분리하고 36개 메서드를 보존한다', () {
-    const basePath =
-        'kotlin/com/devground/daegubus/channels/';
+    const basePath = 'kotlin/com/devground/daegubus/channels/';
     final channelSource = _readAndroidSource(
       '${basePath}BusApiChannelHandler.kt',
     );
@@ -26,9 +68,7 @@ void main() {
     final alarmSource = _readAndroidSource(
       '${basePath}BusApiAlarmOperations.kt',
     );
-    final ttsSource = _readAndroidSource(
-      '${basePath}BusApiTtsOperations.kt',
-    );
+    final ttsSource = _readAndroidSource('${basePath}BusApiTtsOperations.kt');
 
     const expectedMethods = <String>{
       'cancelAlarmNotification',
@@ -159,8 +199,7 @@ void main() {
         .split('\n')
         .where((line) => line.contains('registerNotificationCancelReceiver()'))
         .where((line) => !line.contains('unregister'));
-    expect(registrationLines.length, 2,
-        reason: '함수 선언과 onResume 호출만 남아야 한다.');
+    expect(registrationLines.length, 2, reason: '함수 선언과 onResume 호출만 남아야 한다.');
     expect(source, contains('ContextCompat.RECEIVER_NOT_EXPORTED'));
   });
 
@@ -245,7 +284,11 @@ void main() {
         contains('NotificationCompat.ProgressStyle()'),
         reason: path,
       );
-      expect(source, contains('.setRequestPromotedOngoing(true)'), reason: path);
+      expect(
+        source,
+        contains('.setRequestPromotedOngoing(true)'),
+        reason: path,
+      );
     }
   });
 
@@ -254,8 +297,14 @@ void main() {
       'kotlin/com/devground/daegubus/services/BusAlertService.kt',
     );
 
-    expect(_occurrences(source, 'notificationHandler = NotificationHandler(this)'), 1);
-    expect(_occurrences(source, 'trackingManager = BusAlertTrackingManager('), 1);
+    expect(
+      _occurrences(source, 'notificationHandler = NotificationHandler(this)'),
+      1,
+    );
+    expect(
+      _occurrences(source, 'trackingManager = BusAlertTrackingManager('),
+      1,
+    );
   });
 
   test('앱 내부 브로드캐스트는 앱 패키지로 범위를 제한한다', () {
@@ -281,15 +330,16 @@ void main() {
     expect(manifest, isNot(contains('android:maxSdkVersion="32"')));
     expect(
       manifest,
-      isNot(contains('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')),
+      isNot(
+        contains('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'),
+      ),
     );
     expect(manifest, isNot(contains('android.permission.SYSTEM_ALERT_WINDOW')));
   });
 
   test('배터리 최적화는 제한 권한 요청 대신 시스템 설정 목록을 연다', () {
-    final dartSource = File(
-      'lib/services/permission_service.dart',
-    ).readAsStringSync();
+    final dartSource = File('lib/services/permission_service.dart')
+        .readAsStringSync();
     final nativeSource = _readAndroidSource(
       'kotlin/com/devground/daegubus/channels/PermissionChannelHandler.kt',
     );
@@ -309,9 +359,8 @@ void main() {
   });
 
   test('배터리 최적화 제외 상태는 초기 홈 진입을 막지 않는다', () {
-    final startupSource = File(
-      'lib/screens/startup_screen.dart',
-    ).readAsStringSync();
+    final startupSource = File('lib/screens/startup_screen.dart')
+        .readAsStringSync();
 
     expect(
       startupSource,

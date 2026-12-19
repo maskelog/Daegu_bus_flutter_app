@@ -4,7 +4,7 @@
 > [devlog.md](../devlog.md), 코드 구조 개선 작업은
 > [refactoring-plan.md](../refactoring-plan.md)를 참조한다.
 >
-> 마지막 갱신: 2026-08-04
+> 마지막 갱신: 2026-12-08
 
 ## 우선순위 높음: Android 16 Live Update 회귀 수정 실기기 확인
 
@@ -14,11 +14,21 @@
   소스 회귀 테스트와 Kotlin 컴파일은 통과했다. 이 변경을 포함한 릴리스 APK를
   Galaxy Note10+(Android 12/API 31, One UI 4.1)에 설치해 수동 추적 알림의
   도착 정보 갱신, 펼친 알림의 `추적 중지` 액션, foreground 서비스 정리를 확인했다.
-  API 31은 표준 진행 알림 폴백만 검증할 수 있으므로 API 36 승격 검증은 남아 있다.
-- 완료 기준: API 36 / One UI 8 실기기에서 (1) 수동 추적 상태칩 텍스트·진행 아이콘,
-  (2) 자동알람 상태칩·Now Bar 갱신, (3) `추적 중지`·`알람 끄기` 액션을 확인하고
-  `hasPromotableCharacteristics()`와 `canPostPromotedNotifications()`가 모두 true인지
-  logcat으로 기록한다.
+  2026-09-01 Galaxy S25 Ultra(Android 17/API 37, One UI 9)에서 수동 추적 알림의
+  `hasPromotableCharacteristics()`와 `canPostPromotedNotifications()`가 모두 true임을
+  logcat으로 확인했고, 개발자 옵션 "모든 앱의 실시간 정보 보기"를 켠 상태에서
+  실제 Now Bar 파란 칩(`🚌 N개소전`) 노출까지 확인했다(devlog 2026-09-01 참조).
+- 남은 문제: 이 개발자 옵션 없이(일반 사용자 기기) 실제로 Now Bar가 노출되는지는
+  검증하지 못했다 — 삼성이 앱을 화이트리스트에 등록해야 하는지, 자동으로 열리는지
+  불명확하다. 또한 SystemUI가 `android.progressSegments`를 읽을 때
+  `ClassCastException`(ArrayList를 Parcelable[]로 캐스팅 실패, androidx.core:1.17.0
+  직렬화 이슈로 추정)을 반복 발생시키는 것을 확인했다 — 승격 자체는 막지 않았지만
+  원인 규명과 수정은 남아 있다. 자동알람 경로의 Now Bar 승격은 아직 별도 검증하지
+  않았다.
+- 완료 기준: (1) 개발자 옵션을 켜지 않은 일반 기기 또는 Play 공개 테스트 사용자
+  피드백으로 실제 Now Bar 노출 여부를 확인하고, (2) `progressSegments`
+  `ClassCastException`의 원인을 규명해 수정하거나 영향 없음을 확인하고,
+  (3) 자동알람 경로에서도 동일하게 Now Bar 승격을 확인한다.
 
 ## 우선순위 중간: 자동알람 수정 실기기 재검증
 
@@ -36,15 +46,15 @@
   정리되는지 확인한다. stationId 보정은 형식이 잘못된 실제 정류장 데이터를
   특정할 수 있을 때 로그의 `stationId 보정 후 추적 시작`까지 확인한다.
 
-## 우선순위 높음: 1.0.4+69 Play 내부 테스트 업로드 확인
+## 우선순위 높음: 지도 수정 1.0.4+71 Play 업로드 및 회귀 확인
 
-- 현재 상태: `1.0.4+68`은 Play 내부 테스트에 등록되어 있다. Flutter 3.47.2 전환과
-  배터리 최적화 진입 차단 수정을 포함한 서명·난독화 AAB `1.0.4+69`는 로컬에서
-  생성·검사했지만 Play Console에는 아직 업로드하지 않았다.
-- 완료 기준: Play Console이 `versionCode 69`를 수락하고 내부 테스트에 배포한 뒤,
-  **Play 배포본**을
-  실기기에 설치해 같은 흐름을 재확인한다 (sideload 검증과 Play 배포본 검증은
-  별개로 취급한다).
+- 현재 상태: Kakao CDN 요청 차단과 SDK 초기화를 수정한 서명·난독화 AAB
+  `1.0.4+71`을 생성하고 버전·서명·수정 포함 여부를 확인했다. 기존 설치본과
+  로컬 서명이 달라, 별도 패키지의 릴리스 APK로 Galaxy S25 Ultra에서 지도 타일과
+  주변 정류장 마커를 확인했다. `1.0.4+71`의 Play 업로드는 아직 수행하지 않았다.
+- 완료 기준: Play Console이 `versionCode 71`을 수락하고 원하는 트랙에 배포한 뒤,
+  **Play 배포본**에서 지도 진입·주변 정류장 표시를 재확인한다. sideload 검증과
+  Play 배포본 검증은 별개로 취급한다.
 
 ## 우선순위 중간: Android SDK 도구 경고 해소
 

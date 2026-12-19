@@ -248,7 +248,6 @@ class _MapScreenState extends State<MapScreen>
   List<RouteStation> _routeStations = [];
   Timer? _busPositionTimer;
   Timer? _searchThrottleTimer;
-  Timer? _kakaoInitFallbackTimer;
   bool _kakaoSdkLoaded = false;
   final Debouncer _mapSearchDebouncer =
       Debouncer(delay: const Duration(milliseconds: 350));
@@ -660,14 +659,6 @@ class _MapScreenState extends State<MapScreen>
       _mapReady = true;
     });
 
-    _kakaoInitFallbackTimer?.cancel();
-    _kakaoInitFallbackTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted && !_kakaoSdkLoaded) {
-        debugPrint('[kakaoFallback] mapLoaded 미수신 → fallback initMap 실행');
-        _onKakaoSdkLoaded();
-      }
-    });
-
     if (widget.routeId != null) {
       _startBusPositionTracking();
     }
@@ -676,11 +667,10 @@ class _MapScreenState extends State<MapScreen>
     _tryInitializeKakaoMap();
   }
 
-  // Kakao SDK 로드 완료(mapLoaded) 또는 fallback 타이머에서 호출
+  // kakao.maps.load 콜백에서 보낸 mapLoaded 이벤트에서만 호출
   void _onKakaoSdkLoaded() {
     if (_kakaoSdkLoaded) return;
     _kakaoSdkLoaded = true;
-    _kakaoInitFallbackTimer?.cancel();
 
     // GPS도 준비됐으면 즉시 initMap, 아직이면 GPS 완료 시 _tryInitializeKakaoMap에서 처리
     _tryInitializeKakaoMap();
@@ -1016,7 +1006,7 @@ class _MapScreenState extends State<MapScreen>
       switch (type) {
         case 'mapLoaded':
           debugPrint('카카오 SDK 로드 완료');
-          if (_mapReady) _onKakaoSdkLoaded();
+          _onKakaoSdkLoaded();
           break;
         case 'mapReady':
           debugPrint('지도 초기화 완료 → relayout 및 인셋 적용');
@@ -1824,7 +1814,6 @@ class _MapScreenState extends State<MapScreen>
     WidgetsBinding.instance.removeObserver(this);
     _busPositionTimer?.cancel();
     _searchThrottleTimer?.cancel();
-    _kakaoInitFallbackTimer?.cancel();
     _mapSearchDebouncer.dispose();
     _clearRuntimeCaches();
     super.dispose();

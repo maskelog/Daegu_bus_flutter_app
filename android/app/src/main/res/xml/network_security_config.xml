@@ -9,6 +9,7 @@
     <domain includeSubdomains="true">businfo.daegu.go.kr</domain>
     <domain includeSubdomains="true">kakao.com</domain>
     <domain includeSubdomains="true">kakaocdn.com</domain>
+    <domain includeSubdomains="true">kakaocdn.net</domain>
     <domain includeSubdomains="true">daumcdn.net</domain>
     <domain includeSubdomains="true">daum.net</domain>
   </domain-config>
