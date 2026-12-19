@@ -3337,3 +3337,17 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
 - 에뮬레이터(Android 16)에서 기존 main 빌드를 설치하고 실행해 DB v4, 정류장 4,250개 상태를 만들었다. 이어서 이 브랜치 빌드로 업데이트했다.
   - 실행하자마자 DB가 v5, 정류장 5,303개로 교체됐다. 무결성 검사도 통과했다.
   - 304번 노선 지도의 WebView에서 버스 마커 11개가 서버 좌표에 그려진 것을 확인했다.
+
+## 2026-12-19: Play 업로드용 1.0.4+73 AAB 생성
+
+- `fix/bus-marker-tm-db-coords`(631669c, 버전 1.0.4+73)에서 `build_release.ps1`로 서명·난독화 AAB를 생성했다.
+  서명 키는 이 worktree에 없어 `ORG_GRADLE_PROJECT_STORE_FILE`로 메인 폴더의 keystore 경로를 지정했다.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-73.aab`, 59,234,875바이트. 기본 `app-release.aab`와 같은 파일이다.
+- 번들 manifest: 패키지 `com.devground.daegubus`, `versionCode=73`, `versionName=1.0.4`.
+- 번들 안 `bus_stops.db` 두 개(Android assets, Flutter assets)는 `user_version` 5, 5,303행이다.
+- R8 mapping(`proguard.map`)과 arm64-v8a·armeabi-v7a·x86_64 native debug symbols 6개를 포함한다.
+- 서명: `jarsigner -verify` 결과 `jar verified`. 서명 인증서 SHA-256이 72 AAB와 같다
+  (`8E:C1:68:01:…:BA:37:C1:6D`).
+- SHA-256: `73e02006fecf8c3f33e7c981b7003b4a3a5fa4607648ea23b1a5e660b5711e9f`.
+- flutter test 93개 통과, analyze 0건.
+- Play Console 업로드·배포는 수행하지 않았다.
