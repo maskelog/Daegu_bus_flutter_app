@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import '../models/bus_arrival.dart';
 import '../models/bus_info.dart';
 import '../models/bus_route.dart';
+import '../utils/daegu_tls.dart';
 import '../utils/dio_client.dart';
 import '../main.dart' show logMessage, LogLevel;
 
@@ -87,7 +89,10 @@ class RouteService {
         receiveTimeout: const Duration(seconds: 8),
         headers: {'User-Agent': 'okhttp/4.12.0'},
         responseType: ResponseType.plain,
-      ));
+      ))
+        // 구형 기기에서도 businfo의 GlobalSign R46 체인을 검증한다 (daegu_tls.dart).
+        ..httpClientAdapter =
+            IOHttpClientAdapter(createHttpClient: daeguHttpClient);
       final resp = await dio.get(
         'https://businfo.daegu.go.kr:8095/dbms_web_api/route/info',
         queryParameters: {'routeId': routeId},

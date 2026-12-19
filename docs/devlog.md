@@ -3241,3 +3241,19 @@ Now Bar 칩("🚌 3개소전")이 표시됐다. `progressSegments` 예외는 승
 - Flutter 정적 분석, Android 소스 회귀 17건, Kotlin 컴파일·Android 단위 테스트 통과.
   Android lint는 Windows의 프로젝트 D:와 Pub 캐시 C: 경로 충돌로 실행되지 않았다.
   실기기·배포는 검증하지 않았고 기존 지도 +71 작업은 유지했다.
+
+## 2026-12-19: [핫픽스 1.0.4+72] 대구시 버스 서버 인증서 교체(GlobalSign Root R46) 대응
+
+- 기준: Play에 올라간 1.0.4+71의 소스. 메인 폴더에만 있던 커밋되지 않은 변경을
+  `release/1.0.4-71` 브랜치로 보존했다. 이 변경에는 71 빌드 뒤인 12-12의 정류장 추적·
+  알림 권한 수정도 함께 들어 있다.
+- 증상: 2026-12-16부터 businfo 서버 인증서가 `GlobalSign GCC R46 DV TLS CA 2025` →
+  `GlobalSign Root R46` 체인으로 바뀌었다. R46 루트가 없는 Android 10 이하 기기에서
+  도착 정보와 노선 조회가 실패한다(네이티브 `Trust anchor for certification path not
+  found`, Dart `CERTIFICATE_VERIFY_FAILED`).
+- 수정: `codex/android-quality-refactor`의 PR #5(b432011)에서 이 기준에 있는 부분만
+  가져왔다. `res/raw/globalsign_root_r46.pem`, network_security_config의 대구 서버
+  전용 trust-anchors(기기 루트 유지), `lib/utils/daegu_tls.dart`의 SecurityContext를
+  DioClient와 노선 상세 직접 조회에 적용했다. 초정밀(accubus) 코드는 이 기준에 없어
+  제외했다. 인증서 검증은 끄지 않는다.
+- 버전: `1.0.4+72`.

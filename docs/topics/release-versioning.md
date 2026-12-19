@@ -1,13 +1,13 @@
 # 릴리스 버전 관리
 
 > 이 문서는 **현재 상태**를 서술한다. 변경 이력은 [devlog.md](../devlog.md)를 참조한다.
-> 마지막 갱신: 2026-12-08
+> 마지막 갱신: 2026-12-19
 
 ## 현재 버전
 
 - 사용자 표시 버전(`versionName`): `1.0.4`
-- 다음 업로드용 빌드 번호(`versionCode`): `71`
-- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+71`
+- 다음 업로드용 빌드 번호(`versionCode`): `72`
+- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+72`
 
 ## 배포 상태
 
@@ -26,7 +26,12 @@
 산출물은 `build/app/outputs/bundle/release/daegu-bus-1.0.4-71.aab`이며
 59,116,263바이트다. 지도 CDN 허용 및 SDK 완료 콜백 수정, ProGuard mapping,
 3개 ABI의 native debug symbols가 포함돼 있다. JAR 서명 무결성 검사는 종료 코드
-0이었다. Play Console 업로드·배포는 아직 수행하지 않았다.
+0이었다. 이후 Play Console에 업로드됐다(사용자 확인, 2026-12-19). 이 빌드의 소스는
+`release/1.0.4-71` 브랜치에 보존했다.
+
+`1.0.4+72`는 71 소스에 대구시 버스 서버 인증서 교체(GlobalSign Root R46) 대응만
+더한 핫픽스 후보다. 구형 Android(10 이하)에서 실시간 도착·노선 조회가 실패하는 문제를
+고친다. 로컬 디버그 빌드로 검증했으며 서명 AAB 생성과 Play 업로드는 하지 않았다.
 
 릴리스 작업은 아래 상태를 순서대로 기록한다. **빌드 성공은 업로드나 배포 완료를 뜻하지
 않는다.**
