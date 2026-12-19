@@ -3278,3 +3278,28 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
   - 홈 도착 시간이 갱신된다.
   - 이어폰 확인이 예외 없이 응답한다(이어폰 미연결 상태에서만 확인).
   - flutter test 84개 통과, analyze 0건.
+
+## 2026-12-19: Play 업로드용 1.0.4+72 AAB 생성
+
+- main(fd706aa, PR #6 병합)에서 `build_release.ps1`과 같은 인자로 서명·난독화 AAB를 생성했다.
+  `flutter build appbundle --release --build-name=1.0.4 --build-number=72 --obfuscate --split-debug-info=build/debug-info --dart-define-from-file=.env.json`
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-72.aab`, 59,157,687바이트. 기본 `app-release.aab`와 같은 파일이다.
+- 번들 manifest: 패키지 `com.devground.daegubus`, `versionCode=72`, `versionName=1.0.4`.
+- R8 mapping(`proguard.map`)과 arm64-v8a·armeabi-v7a·x86_64 native debug symbols 6개를 포함한다.
+- 서명: `jarsigner -verify` 결과 `jar verified`. 서명 인증서 SHA-256이 71 AAB와 같다
+  (`8E:C1:68:01:…:BA:37:C1:6D`).
+- SHA-256: `f53e30b3e9c3f9ada2c7ebcadcd91abadcb80e0b55f1c874c5ec1a040f2fb851`.
+- PowerShell 5.1에서 스크립트 출력을 `*>&1`로 묶으면 Java 경고(stderr)가 오류로 처리돼 중단된다. 스크립트는 리다이렉트 없이 실행한다.
+- Play Console 업로드·배포는 수행하지 않았다.
+
+## 2026-12-19: 1.0.4+72 Play 내부 테스트 실기기 검증 (S25 Ultra, Android 17)
+
+- 사용자가 Play Console 내부 테스트에 +72를 올렸다. S25 Ultra에 Play 스토어로 1.0.4(72)가 설치됐다.
+- 확인:
+  - 홈의 근처·즐겨찾기·선택 정류장 도착 정보가 표시된다.
+  - 60초 자동 갱신이 동작한다(623 11분 → 10분 → 9분).
+  - 백그라운드에서 돌아오면 바로 새 값으로 갱신된다.
+  - 304번 노선 정류장 112개와 카카오 지도·정류장 마커가 표시된다.
+  - 304번 알람에서 Live Update 알림이 뜬다("3개소 전", 현재 위치, 진행 막대). "추적 중지"로 서비스와 알림이 정리된다.
+  - 인증서 오류·크래시·ANR 0건.
+- 테스트 중 USB 연결이 두 번 끊겨 다시 연결한 뒤 이어서 진행했다.
