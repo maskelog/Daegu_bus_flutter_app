@@ -3530,3 +3530,20 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
 - 증상: S25 Ultra(Android 17)에서 304번 초정밀이 계속 "위치 N대 표시 · 일부 갱신 실패".
 - 원인: 동시 상세 조회 4개 제한(PR #4)과는 무관했다. PC에서 같은 방식(4개 동시)으로 11대를 3회 조회하니 모두 HTTP 200, 최대 0.12초였다. 2240번이 목록에서는 방향 1, 상세에서는 방향 0으로 와서(종점 회차 직후로 추정) 불일치 차량으로 빠지면서 실패로도 집계됐다.
 - 수정: 노선·방향만 바뀐 차량은 표시에서만 빼고 실패로 세지 않는다. 상세가 다른 차량(crfId)을 돌려준 경우만 실패로 센다. 기존 테스트의 기대값을 바꿨고, 수정 전 코드에서 실패함을 확인했다.
+
+## 2026-12-19: 1.0.4+74 — 초정밀 버스·하차 알람·출퇴근 기능 포함 AAB
+
+- 증상: 사용자가 Play 내부 테스트에 +73을 올려 S25 Ultra를 업데이트했는데 초정밀 버스가 없었다.
+- 원인: 초정밀(accubus) 기능은 `codex/android-quality-refactor`에만 있었고 main에 병합된 적이 없다. 72·73은 main 기준이라 처음부터 빠져 있었다.
+  S25에 있던 초정밀 앱은 별도 패키지(`com.devground.daegubus.precision`, 12-18 직접 설치)다.
+- 수정: refactor 브랜치(하차 알람 PR #3, 초정밀 PR #4, R46·방향 불일치 PR #5 포함)를 병합했다. 충돌 해결 내용은 병합 커밋 메시지에 적었다.
+  일반 위치 대체 경로(`precision_bus_positions.dart`)도 realtime/pos의 TM 좌표를 `bus_positions.dart`로 변환한다.
+- 버전: 73은 Play에 업로드됐으므로 `1.0.4+74`.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-74.aab`, 59,938,309바이트.
+  - 번들 manifest `versionCode=74`, `AlightingAlarmService`·`FOREGROUND_SERVICE_LOCATION` 포함.
+  - 번들 정류장 DB `user_version` 5, 5,303행. R8 mapping과 3개 ABI native debug symbols 포함.
+  - 서명 `jar verified`, 인증서 SHA-256 72·73과 동일.
+  - SHA-256: `2edaf8369f5363a073d97402043e3f3da5836c060a644580b9953fbfcb32b2d3`.
+- 확인: flutter test 183개 통과, analyze 0건, Node 테스트 18개 통과. 실기기 검증과 Play 업로드는 하지 않았다.
+- Play 업로드 시: 위치 포그라운드 서비스(`foregroundServiceType="location"`)가 새로 들어가므로 Play Console
+  앱 콘텐츠의 포그라운드 서비스 권한 신고(용도 설명·시연 영상)가 필요할 수 있다.
