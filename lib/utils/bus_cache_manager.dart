@@ -5,7 +5,9 @@ import '../models/bus_stop.dart';
 
 /// 버스 정보 캐시 관리자
 class BusCacheManager {
-  static const int cacheDurationSeconds = 300; // 5분
+  // 실시간 도착 정보라 길게 두면 홈 60초 자동 갱신이 같은 값을 계속 보여 준다.
+  // 동시에 몰리는 중복 조회만 막도록 짧게 둔다.
+  static const int cacheDurationSeconds = 20;
   static const int maxCacheEntries = 50; // 최대 캐시 항목 수
   static const String cachePrefix = 'bus_cache_';
   static const String timestampPrefix = 'bus_timestamp_';

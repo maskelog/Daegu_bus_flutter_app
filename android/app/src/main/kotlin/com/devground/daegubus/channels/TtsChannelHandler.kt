@@ -17,6 +17,8 @@ class TtsChannelHandler(private val activity: MainActivity) : MethodChannel.Meth
         private const val TAG = "TtsChannel"
     }
 
+    private val ttsOperations = BusApiTtsOperations(activity)
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "speakTTS" -> {
@@ -118,6 +120,14 @@ class TtsChannelHandler(private val activity: MainActivity) : MethodChannel.Meth
                     Log.e(TAG, "도착 임박 알림 설정 오류: ${e.message}")
                     result.success(true)
                 }
+            }
+            // simple_tts_helper.dart가 이 채널로 부르는 조회·중지. bus_api 채널과 같은 구현을 쓴다.
+            // 처리기가 없으면 이어폰 연결이 항상 "연결 안됨"이 되어 이어폰 전용 안내가 나오지 않는다.
+            "isHeadphoneConnected" -> ttsOperations.isHeadphoneConnected(result)
+            "stopTTS" -> ttsOperations.stopTTS(result)
+            "getAudioOutputMode" -> {
+                // 서비스가 아직 없으면 Dart 쪽 기본값과 같은 자동 감지(2)를 돌려준다.
+                result.success(activity.busAlertService?.getAudioOutputMode() ?: 2)
             }
             else -> result.notImplemented()
         }
