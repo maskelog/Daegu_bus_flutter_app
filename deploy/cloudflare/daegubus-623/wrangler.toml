@@ -1,0 +1,16 @@
+name = "daegubus-623"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "CITY_BUDGET"
+class_name = "CityBudget"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CityBudget"]

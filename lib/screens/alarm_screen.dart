@@ -15,7 +15,9 @@ import '../main.dart' show logMessage, LogLevel;
 import '../utils/favorite_bus_store.dart';
 
 class AlarmScreen extends StatefulWidget {
-  const AlarmScreen({super.key});
+  final bool isVisible;
+
+  const AlarmScreen({super.key, this.isVisible = true});
 
   @override
   State<AlarmScreen> createState() => _AlarmScreenState();
@@ -37,6 +39,16 @@ class _AlarmScreenState extends State<AlarmScreen> {
     _loadAutoAlarms();
     _initSettings();
     _loadHolidays();
+  }
+
+  @override
+  void didUpdateWidget(covariant AlarmScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isVisible && !oldWidget.isVisible) {
+      _selectedAlarms.clear();
+      _selectionMode = false;
+      _loadAutoAlarms();
+    }
   }
 
   Future<void> _loadHolidays() async {

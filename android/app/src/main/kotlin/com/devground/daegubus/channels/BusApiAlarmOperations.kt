@@ -12,6 +12,7 @@ import com.devground.daegubus.MainActivity
 import com.devground.daegubus.R
 import com.devground.daegubus.services.BusAlertService
 import com.devground.daegubus.utils.AutoAlarmScheduleCalculator
+import com.devground.daegubus.utils.HolidayGate
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
@@ -242,8 +243,13 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
             } else {
                 emptySet()
             }
-            val targetAlarmTime = requestedTargetTime.takeIf { it > nowMillis }
-                ?: AutoAlarmScheduleCalculator.findNextTargetTime(nowMillis, hour, minute, repeatDays, excludedDates)
+            val targetAlarmTime = requestedTargetTime.takeIf {
+                it > nowMillis && !HolidayGate.shouldSkipDate(
+                    HolidayGate.scheduledDateKey(it), excludeHolidays, excludedDates,
+                )
+            } ?: AutoAlarmScheduleCalculator.findNextTargetTime(
+                nowMillis, hour, minute, repeatDays, excludedDates, excludeHolidays,
+            )
 
             if (targetAlarmTime == null) {
                 result.error("SCHEDULE_ERROR", "유효한 반복 요일을 찾을 수 없습니다", null)

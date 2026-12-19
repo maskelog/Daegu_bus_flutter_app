@@ -54,8 +54,9 @@ void main() {
     expect(guardedNotify.allMatches(source).length, 2);
   });
 
-  test('bus_api 채널은 책임별 operation으로 분리하고 36개 메서드를 보존한다', () {
-    const basePath = 'kotlin/com/devground/daegubus/channels/';
+  test('bus_api 채널은 책임별 operation으로 분리하고 37개 메서드를 보존한다', () {
+    const basePath =
+        'kotlin/com/devground/daegubus/channels/';
     final channelSource = _readAndroidSource(
       '${basePath}BusApiChannelHandler.kt',
     );
@@ -92,6 +93,7 @@ void main() {
       'getBusRouteDetails',
       'searchBusRoutes',
       'getStationIdFromBsId',
+      'getStationRouteLists',
       'getStationInfo',
       'getBusArrivalByRouteId',
       'getBusRouteInfo',
