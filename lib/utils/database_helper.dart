@@ -13,6 +13,41 @@ class DatabaseHelper {
   static const String databaseName = 'bus_stops.db';
   static const int databaseVersion = 1;
 
+  /// 번들 DB(assets/bus_stops.db)의 PRAGMA user_version.
+  /// 번들 DB를 바꾸면 Kotlin DatabaseHelper.DATABASE_VERSION과 함께 올린다.
+  static const int bundledDbVersion = 5;
+
+  /// 설치된 DB가 없거나 번들 DB보다 오래됐는지. 열 수 없으면 오래된 것으로 본다.
+  @visibleForTesting
+  static Future<bool> isInstalledDbStale(String path) async {
+    if (!await databaseExists(path)) return true;
+    Database? db;
+    try {
+      db = await openDatabase(path, readOnly: true, singleInstance: false);
+      final rows = await db.rawQuery('PRAGMA user_version');
+      final version = rows.isEmpty ? 0 : (rows.first.values.first as int? ?? 0);
+      return version < bundledDbVersion;
+    } catch (e) {
+      debugPrint('설치된 DB 버전 확인 실패: $e');
+      return true;
+    } finally {
+      await db?.close();
+    }
+  }
+
+  /// 번들 DB로 설치본을 바꾼다. 임시 파일에 쓴 뒤 바꿔 넣어,
+  /// 같은 파일을 쓰는 네이티브 쪽이 반쯤 쓴 DB를 읽지 않게 한다.
+  static Future<void> _copyBundledDb(String path) async {
+    final byteData = await rootBundle.load('assets/$databaseName');
+    final temp = File('$path.copying-dart');
+    await temp.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
+    for (final suffix in const ['-wal', '-shm', '-journal']) {
+      final leftover = File('$path$suffix');
+      if (await leftover.exists()) await leftover.delete();
+    }
+    await temp.rename(path);
+  }
+
   // 앱 시작 시 미리 DB 초기화를 시작하는 메서드 추가
   static Future<void> preInitialize() async {
     if (_database != null || _isInitializing) return;
@@ -58,12 +93,9 @@ class DatabaseHelper {
       final dbPath = await getDatabasesPath();
       final path = join(dbPath, databaseName);
 
-      bool dbExists = await databaseExists(path);
-      if (!dbExists) {
-        debugPrint('DB 파일이 존재하지 않음, assets에서 복사 시작');
-        final byteData = await rootBundle.load('assets/bus_stops.db');
-        final buffer = byteData.buffer.asUint8List();
-        await File(path).writeAsBytes(buffer, flush: true);
+      if (await isInstalledDbStale(path)) {
+        debugPrint('DB 파일이 없거나 번들보다 오래됨, assets에서 복사 시작');
+        await _copyBundledDb(path);
         debugPrint('DB 파일 복사 성공: $path');
       }
 
@@ -88,9 +120,7 @@ class DatabaseHelper {
           debugPrint('손상된 DB 파일 삭제됨');
         }
 
-        final byteData = await rootBundle.load('assets/bus_stops.db');
-        final buffer = byteData.buffer.asUint8List();
-        await File(path).writeAsBytes(buffer, flush: true);
+        await _copyBundledDb(path);
         debugPrint('DB 파일 재복사 성공');
 
         final database = await openDatabase(path, readOnly: true);
@@ -163,13 +193,10 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, databaseName);
 
-    bool dbExists = await databaseExists(path);
-    if (!dbExists) {
-      debugPrint('DB 파일이 존재하지 않음, assets에서 복사 시작');
+    if (await isInstalledDbStale(path)) {
+      debugPrint('DB 파일이 없거나 번들보다 오래됨, assets에서 복사 시작');
       try {
-        final byteData = await rootBundle.load('assets/$databaseName');
-        final buffer = byteData.buffer.asUint8List();
-        await File(path).writeAsBytes(buffer, flush: true);
+        await _copyBundledDb(path);
         debugPrint('DB 파일 복사 성공: $path');
       } catch (e) {
         debugPrint('DB 파일 복사 실패: $e');

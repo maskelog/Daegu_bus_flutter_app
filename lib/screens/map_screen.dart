@@ -13,6 +13,7 @@ import '../models/route_station.dart';
 import '../models/bus_arrival.dart';
 import '../models/bus_info.dart';
 import 'map_widgets.dart';
+import '../utils/bus_positions.dart';
 import '../utils/debouncer.dart';
 import '../widgets/home_search_bar.dart';
 
@@ -1787,25 +1788,12 @@ class _MapScreenState extends State<MapScreen>
     // 기존 버스 마커 제거
     _webViewController.runJavaScript('clearBusMarkers();');
 
-    // 새로운 버스 마커 추가
-    if (positionData.containsKey('buses') && positionData['buses'] is List) {
-      final buses = positionData['buses'] as List;
-
-      for (final bus in buses) {
-        if (bus is Map<String, dynamic> &&
-            bus.containsKey('latitude') &&
-            bus.containsKey('longitude')) {
-          final lat = double.tryParse(bus['latitude'].toString());
-          final lng = double.tryParse(bus['longitude'].toString());
-          final busNumber = bus['busNumber'] ?? widget.routeId;
-
-          if (lat != null && lng != null) {
-            _webViewController.runJavaScript(
-              'addBusMarker($lat, $lng, ${_toJsString(busNumber)}, ${_toJsString(widget.routeId)});',
-            );
-          }
-        }
-      }
+    // 서버는 차량 위치를 TM 좌표(ngisXPos/ngisYPos)로만 주므로 위경도로 바꿔 그린다.
+    for (final bus in parseBusPositions(positionData)) {
+      final label = bus.routeNo.isNotEmpty ? bus.routeNo : bus.vehicleNo;
+      _webViewController.runJavaScript(
+        'addBusMarker(${bus.latitude}, ${bus.longitude}, ${_toJsString(label)}, ${_toJsString(widget.routeId)});',
+      );
     }
   }
 
