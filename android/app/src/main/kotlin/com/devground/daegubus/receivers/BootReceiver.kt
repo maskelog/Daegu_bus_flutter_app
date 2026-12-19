@@ -75,7 +75,7 @@ class BootReceiver : BroadcastReceiver() {
                 val nowMillis = System.currentTimeMillis()
                 val targetAlarmTime = AutoAlarmScheduleCalculator.findNextTargetTime(
                     nowMillis, hour, minute, repeatDays,
-                    if (excludeHolidays) excludedDates else emptySet(),
+                    excludedDates, excludeHolidays,
                 ) ?: continue
                 val trackingStartTime =
                     AutoAlarmScheduleCalculator.trackingStartTime(targetAlarmTime, nowMillis)

@@ -1,10 +1,34 @@
 package com.devground.daegubus.utils
 
+import java.util.Calendar
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoAlarmRuntimePolicyTest {
+    @Test
+    fun imminentAlertDoesNotTreatUnknownStopCountAsArrival() {
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "12분"))
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "정보 없음"))
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "전"))
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("3", "4분"))
+        assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("0", "3분"))
+        assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("2", "12분"))
+        assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("0", "곧 도착"))
+    }
+
+    @Test
+    fun scheduledDayWinsOverFiveMinuteEarlyTriggerDay() {
+        val target = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 25, 0, 3)
+        }.timeInMillis
+        val earlyTrigger = target - 5 * 60 * 1_000
+        assertEquals("2026-12-25", HolidayGate.scheduledDateKey(target, earlyTrigger))
+        assertEquals("2026-12-24", HolidayGate.scheduledDateKey(0L, earlyTrigger))
+    }
+
     @Test
     fun activeSameRouteIsAlwaysADuplicate() {
         assertTrue(

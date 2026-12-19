@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.devground.daegubus.models.BusInfo
+import com.devground.daegubus.utils.AutoAlarmRuntimePolicy
 import com.devground.daegubus.utils.NotificationHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -223,14 +224,9 @@ internal class BusAlertArrivalMonitor(
         val isWithinThreshold = when {
             !trackingInfo.isAutoAlarm ->
                 remainingMinutes >= 0 && remainingMinutes <= arrivalThresholdMinutes
-            alertOnArrivalOnlyProvider() -> {
-                val stops = busInfo.remainingStops.toIntOrNull() ?: 99
-                // "전"/"도착"/"출발" 같은 상태 문자열이 remainingMinutes=0으로 잘못 매핑되는 것을 방지
-                // 시간 기반 조건은 실제 분 단위 데이터("N분", "곧 도착")에만 적용
-                val isTimeBasedClose = busInfo.estimatedTime == "곧 도착" ||
-                    (busInfo.estimatedTime.contains("분") && remainingMinutes in 0..3)
-                stops < 3 || isTimeBasedClose
-            }
+            alertOnArrivalOnlyProvider() -> AutoAlarmRuntimePolicy.isArrivalImminent(
+                busInfo.remainingStops, busInfo.estimatedTime
+            )
             else ->
                 // 토글 OFF: 설정된 알람 시각 이후부터 버스 정보가 있으면 발화 (TrackingInfo별 독립 시각)
                 remainingMinutes >= 0 && System.currentTimeMillis() >= trackingInfo.exactAlarmTriggerTime

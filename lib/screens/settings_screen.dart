@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../services/alarm/alarm_repository.dart';
+import '../services/alarm_service.dart';
 import '../services/permission_service.dart';
 import '../services/settings_service.dart';
 import '../models/alarm_sound.dart';
@@ -755,8 +757,12 @@ class _CustomExcludeDatesScreenState extends State<_CustomExcludeDatesScreen> {
                   trailing: IconButton(
                     icon: Icon(Icons.remove_circle_outline,
                         color: colorScheme.error),
-                    onPressed: () {
-                      settingsService.removeCustomExcludeDate(date);
+                    onPressed: () async {
+                      final alarms = context.read<AlarmService>();
+                      await settingsService.removeCustomExcludeDate(date);
+                      await alarms.updateAutoAlarms(
+                        await AlarmRepository().loadAutoAlarms(),
+                      );
                     },
                   ),
                 ),
@@ -776,8 +782,12 @@ class _CustomExcludeDatesScreenState extends State<_CustomExcludeDatesScreen> {
                 lastDate: DateTime.now().add(const Duration(days: 365)),
               );
 
-              if (selectedDate != null) {
-                settingsService.addCustomExcludeDate(selectedDate);
+              if (selectedDate != null && context.mounted) {
+                final alarms = context.read<AlarmService>();
+                await settingsService.addCustomExcludeDate(selectedDate);
+                await alarms.updateAutoAlarms(
+                  await AlarmRepository().loadAutoAlarms(),
+                );
               }
             },
             icon: const Icon(Icons.add),
