@@ -1004,7 +1004,14 @@ class HomeRouteItem extends StatelessWidget {
                               fontSize: 16,
                             ),
                           ),
-                          if (stopsText1.isNotEmpty)
+                          if (onShowPosition != null)
+                            _PositionLink(
+                              key: positionButtonKey,
+                              routeNo: arrival.routeNo,
+                              text: stopsText1.isNotEmpty ? stopsText1 : '버스 위치',
+                              onPressed: onShowPosition!,
+                            )
+                          else if (stopsText1.isNotEmpty)
                             Text(
                               stopsText1,
                               style: TextStyle(
@@ -1052,14 +1059,6 @@ class HomeRouteItem extends StatelessWidget {
                       color: colorScheme.primary,
                     ),
                   const SizedBox(width: 4),
-                  if (onShowPosition != null) ...[
-                    _PositionButton(
-                      key: positionButtonKey,
-                      routeNo: arrival.routeNo,
-                      onPressed: onShowPosition!,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
                   IconButton(
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
@@ -1125,51 +1124,53 @@ class HomeRouteItem extends StatelessWidget {
   }
 }
 
-/// 도착 행 안의 "위치" 버튼. 별·알람 아이콘과 같은 줄에 아이콘과 작은 글자를 세로로 둔다.
-/// 큰 글씨 설정에서는 글자를 빼서 행이 넘치지 않게 한다.
-class _PositionButton extends StatelessWidget {
-  const _PositionButton({
+/// 첫 버스의 "N 개소전"을 누르면 그 버스 위치(노선도)를 연다.
+/// 버튼을 따로 두지 않고, 버스가 어디 있는지 알려 주는 글자를 링크처럼 보이게 한다.
+class _PositionLink extends StatelessWidget {
+  const _PositionLink({
     super.key,
     required this.routeNo,
+    required this.text,
     required this.onPressed,
   });
 
   final String routeNo;
+  final String text;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final showLabel = MediaQuery.textScalerOf(context).scale(10) <= 13;
+    final color = Theme.of(context).colorScheme.primary;
     return Tooltip(
       message: '$routeNo번 버스 위치 보기',
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         onTap: () {
           HapticFeedback.lightImpact();
           onPressed();
         },
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.my_location_rounded, size: 20, color: colorScheme.primary),
-                if (showLabel)
-                  Text(
-                    '위치',
-                    style: TextStyle(
-                      color: colorScheme.primary,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                    ),
+        child: Padding(
+          // 글자는 작아도 누르기 쉽게 위아래 여백을 둔다.
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.my_location_rounded, size: 12, color: color),
+              const SizedBox(width: 3),
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
-              ],
-            ),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 14, color: color),
+            ],
           ),
         ),
       ),

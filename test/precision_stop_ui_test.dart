@@ -197,14 +197,14 @@ void main() {
       ),
     );
     final entry = find.byKey(const ValueKey('live-00247-3000304001-1'));
-    // 도착 행 바깥에 한 줄을 따로 차지하던 긴 문구 대신, 행 안의 짧은 "위치" 버튼이다.
+    // 따로 한 줄을 차지하던 버튼 대신, 행 안의 "N 개소전" 글자를 누른다.
     expect(find.text('이 정류장 주변 버스 위치'), findsNothing);
     expect(
       find.descendant(of: find.byType(HomeRouteItem), matching: entry),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: entry, matching: find.text('위치')),
+      find.descendant(of: entry, matching: find.textContaining('개소전')),
       findsOneWidget,
     );
     // 방향(0·1)별로 한 행씩 있다.
