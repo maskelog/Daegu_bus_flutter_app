@@ -197,6 +197,18 @@ void main() {
       ),
     );
     final entry = find.byKey(const ValueKey('live-00247-3000304001-1'));
+    // 도착 행 바깥에 한 줄을 따로 차지하던 긴 문구 대신, 행 안의 짧은 "위치" 버튼이다.
+    expect(find.text('이 정류장 주변 버스 위치'), findsNothing);
+    expect(
+      find.descendant(of: find.byType(HomeRouteItem), matching: entry),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: entry, matching: find.text('위치')),
+      findsOneWidget,
+    );
+    // 방향(0·1)별로 한 행씩 있다.
+    expect(find.byTooltip('304번 버스 위치 보기'), findsNWidgets(2));
     await tester.ensureVisible(entry);
     await tester.tap(entry);
     await tester.pump();

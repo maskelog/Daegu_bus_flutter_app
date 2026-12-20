@@ -774,6 +774,15 @@ class HomeMainStationCard extends StatelessWidget {
             else
               Column(
                 children: busArrivals.map((arrival) {
+                  // Browsing arrivals makes no precision requests. Open only the
+                  // tapped route, using the selected stop's stable identity.
+                  final id = arrival.routeId.trim();
+                  // 운행 종료면 보여 줄 차량이 없으니 버튼을 두지 않는다.
+                  final canShowPosition = arrival.firstBus != null &&
+                      !arrival.firstBus!.isOutOfService &&
+                      id.isNotEmpty &&
+                      offered.add('$id:${arrival.direction}');
+                  final stop = selectedStop!;
                   final row = HomeRouteItem(
                     arrival: arrival,
                     stationId: selectedStop?.stationId ?? selectedStop?.id ?? '',
@@ -782,31 +791,29 @@ class HomeMainStationCard extends StatelessWidget {
                     isFavoriteBus: isFavoriteBus,
                     onToggleFavorite: onToggleFavorite,
                     onAlarmTap: onAlarmTap,
+                    positionButtonKey: canShowPosition
+                        ? ValueKey('live-${stop.id}-$id-${arrival.direction}')
+                        : null,
+                    onShowPosition: canShowPosition
+                        ? () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => RouteMapScreen(
+                                  initialRoute: BusRoute(id: id, routeNo: arrival.routeNo,
+                                      routeTp: '', startPoint: '', endPoint: ''),
+                                  stopFocus: PrecisionStopFocus.fromArrival(stop, arrival),
+                                ),
+                              ),
+                            )
+                        : null,
                   );
-                  // Browsing arrivals makes no precision requests. Open only the
-                  // tapped route, using the selected stop's stable identity.
-                  final id = arrival.routeId.trim();
-                  if (arrival.firstBus == null || id.isEmpty || !offered.add('$id:${arrival.direction}')) return row;
-                  final stop = selectedStop!;
+                  if (!canShowPosition ||
+                      !(arrival.routeNo.trim() == '623' && positions.canSample(id) && diagnostics.add(id))) {
+                    return row;
+                  }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       row,
-                      TextButton.icon(
-                        key: ValueKey('live-${stop.id}-$id-${arrival.direction}'),
-                        icon: const Icon(Icons.my_location_rounded, size: 18),
-                        label: const Text('이 정류장 주변 버스 위치'),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => RouteMapScreen(
-                              initialRoute: BusRoute(id: id, routeNo: arrival.routeNo,
-                                  routeTp: '', startPoint: '', endPoint: ''),
-                              stopFocus: PrecisionStopFocus.fromArrival(stop, arrival),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (arrival.routeNo.trim() == '623' && positions.canSample(id) && diagnostics.add(id))
                       DaeguSampleButton(
                         key: ValueKey('sample-${stop.id}-$id'),
                         compact: true,
@@ -849,9 +856,14 @@ class HomeRouteItem extends StatelessWidget {
     required this.isFavoriteBus,
     required this.onToggleFavorite,
     required this.onAlarmTap,
+    this.onShowPosition,
+    this.positionButtonKey,
   });
 
   final BusArrival arrival;
+  /// 선택 정류장 기준으로 이 노선 버스 위치(노선도·초정밀)를 연다. null이면 버튼을 숨긴다.
+  final VoidCallback? onShowPosition;
+  final Key? positionButtonKey;
   final String stationId;
   final String stationName;
   final BusColorResolver getBusColor;
@@ -1040,6 +1052,14 @@ class HomeRouteItem extends StatelessWidget {
                       color: colorScheme.primary,
                     ),
                   const SizedBox(width: 4),
+                  if (onShowPosition != null) ...[
+                    _PositionButton(
+                      key: positionButtonKey,
+                      routeNo: arrival.routeNo,
+                      onPressed: onShowPosition!,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   IconButton(
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
@@ -1098,6 +1118,58 @@ class HomeRouteItem extends StatelessWidget {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 도착 행 안의 "위치" 버튼. 별·알람 아이콘과 같은 줄에 아이콘과 작은 글자를 세로로 둔다.
+/// 큰 글씨 설정에서는 글자를 빼서 행이 넘치지 않게 한다.
+class _PositionButton extends StatelessWidget {
+  const _PositionButton({
+    super.key,
+    required this.routeNo,
+    required this.onPressed,
+  });
+
+  final String routeNo;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final showLabel = MediaQuery.textScalerOf(context).scale(10) <= 13;
+    return Tooltip(
+      message: '$routeNo번 버스 위치 보기',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onPressed();
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.my_location_rounded, size: 20, color: colorScheme.primary),
+                if (showLabel)
+                  Text(
+                    '위치',
+                    style: TextStyle(
+                      color: colorScheme.primary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

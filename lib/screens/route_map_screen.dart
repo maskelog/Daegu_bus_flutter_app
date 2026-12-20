@@ -576,9 +576,15 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                           Align(
                             key: _focusStopKey,
                             alignment: Alignment.centerLeft,
+                            // 앱 칩 테마의 글자색이 밝은 테마에서 배경과 겹쳐 안 보였다.
                             child: Chip(
-                              avatar: const Icon(Icons.place_outlined, size: 18),
-                              label: Text('선택한 정류장 · ${station.stationName}'),
+                              backgroundColor: theme.colorScheme.secondaryContainer,
+                              side: BorderSide.none,
+                              avatar: Icon(Icons.place_outlined, size: 18,
+                                  color: theme.colorScheme.onSecondaryContainer),
+                              label: Text('선택한 정류장 · ${station.stationName}',
+                                  style: TextStyle(
+                                      color: theme.colorScheme.onSecondaryContainer)),
                             ),
                           ),
                         RouteStationRow(
