@@ -395,7 +395,9 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _reenablePositionSession() {
-    if (!_isAppVisible || !_mapInitialized || _sampleOnly) return;
+    // 사용자가 버튼을 눌렀다면 화면은 보이는 중이다(수명 주기 값이 늦게 남아 있어도).
+    _isAppVisible = true;
+    if (!_mapInitialized || _sampleOnly) return;
     setState(() {
       _positionSessionEnded = false;
       _precisionRequested = true;

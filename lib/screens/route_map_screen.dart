@@ -131,7 +131,9 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   }
 
   void _togglePrecision(bool enabled) {
-    if (!_appVisible) return;
+    // 사용자가 스위치를 눌렀다면 화면은 보이는 중이다. 수명 주기 값이 resumed로
+    // 돌아오지 않은 채 남아 있어도(S25·Android 17에서 확인) 켤 수 있어야 한다.
+    _appVisible = true;
     setState(() => _precisionEnabled = enabled);
     if (enabled && _selectedRoute != null) _resetPrecision(_selectedRoute!.id);
     _syncPrecisionRunning();
