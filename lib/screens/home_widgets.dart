@@ -791,6 +791,7 @@ class HomeMainStationCard extends StatelessWidget {
                     isFavoriteBus: isFavoriteBus,
                     onToggleFavorite: onToggleFavorite,
                     onAlarmTap: onAlarmTap,
+                    showStationName: false,
                     positionButtonKey: canShowPosition
                         ? ValueKey('live-${stop.id}-$id-${arrival.direction}')
                         : null,
@@ -858,9 +859,13 @@ class HomeRouteItem extends StatelessWidget {
     required this.onAlarmTap,
     this.onShowPosition,
     this.positionButtonKey,
+    this.showStationName = true,
   });
 
   final BusArrival arrival;
+  /// 정류장 카드 안에서는 제목에 이름이 있으니 행마다 다시 쓰지 않는다(false).
+  /// 즐겨찾기처럼 여러 정류장이 섞인 목록에서는 보여 준다.
+  final bool showStationName;
   /// 선택 정류장 기준으로 이 노선 버스 위치(노선도·초정밀)를 연다. null이면 버튼을 숨긴다.
   final VoidCallback? onShowPosition;
   final Key? positionButtonKey;
@@ -985,17 +990,19 @@ class HomeRouteItem extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            stationName,
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                          if (showStationName) ...[
+                            Text(
+                              stationName,
+                              style: TextStyle(
+                                color: colorScheme.onSurfaceVariant,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
+                            const SizedBox(height: 2),
+                          ],
                           Text(
                             timeText1,
                             style: TextStyle(
@@ -1004,7 +1011,8 @@ class HomeRouteItem extends StatelessWidget {
                               fontSize: 16,
                             ),
                           ),
-                          if (onShowPosition != null)
+                          // '운행 종료'로 보이는 행은 위치 링크를 두지 않는다.
+                          if (onShowPosition != null && !isOutOfService && minutes >= 0)
                             _PositionLink(
                               key: positionButtonKey,
                               routeNo: arrival.routeNo,

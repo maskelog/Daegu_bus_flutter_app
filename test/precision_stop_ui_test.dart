@@ -196,6 +196,8 @@ void main() {
         ),
       ),
     );
+    // 카드 제목에 정류장 이름이 있으니 버스 행마다 다시 쓰지 않는다.
+    expect(find.text('경대교건너'), findsOneWidget);
     final entry = find.byKey(const ValueKey('live-00247-3000304001-1'));
     // 따로 한 줄을 차지하던 버튼 대신, 행 안의 "N 개소전" 글자를 누른다.
     expect(find.text('이 정류장 주변 버스 위치'), findsNothing);
