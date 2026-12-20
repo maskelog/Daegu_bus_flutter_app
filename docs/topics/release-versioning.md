@@ -6,8 +6,8 @@
 ## 현재 버전
 
 - 사용자 표시 버전(`versionName`): `1.0.4`
-- 다음 업로드용 빌드 번호(`versionCode`): `74`
-- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+74`
+- 다음 업로드용 빌드 번호(`versionCode`): `75`
+- Flutter 선언: `pubspec.yaml`의 `version: 1.0.4+75`
 
 ## 배포 상태
 
@@ -49,6 +49,10 @@ Play 배포본을 검증했다(상태: `검증됨`, 내부 테스트 트랙).
 `1.0.4+74`는 73에 초정밀 버스·하차 알람·출퇴근 기능(`codex/android-quality-refactor`)을 병합한 업로드 후보다(상태: `빌드됨`).
 산출물은 `build/app/outputs/bundle/release/daegu-bus-1.0.4-74.aab`이며 59,938,309바이트다.
 위치 포그라운드 서비스가 새로 들어가 Play Console 포그라운드 서비스 권한 신고가 필요할 수 있다.
+이후 Play Console 내부 테스트에 업로드돼 S25 Ultra에서 검증했다(상태: `검증됨`, 내부 테스트 트랙, 2026-12-20).
+
+`1.0.4+75`는 74에 초정밀 스위치가 켜지지 않던 문제의 수정을 더한 업로드 후보다(상태: `빌드됨`).
+산출물은 `build/app/outputs/bundle/release/daegu-bus-1.0.4-75.aab`이며 59,938,181바이트다.
 
 릴리스 작업은 아래 상태를 순서대로 기록한다. **빌드 성공은 업로드나 배포 완료를 뜻하지
 않는다.**
