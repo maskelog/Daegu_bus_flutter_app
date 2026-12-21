@@ -3586,3 +3586,20 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
   - 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-75.aab`, 59,941,011바이트, `versionCode=75`.
   - 서명 `jar verified`, 인증서 SHA-256 72~74와 동일. R8 mapping과 3개 ABI native debug symbols 포함.
   - SHA-256: `e0108cd491bff2742ac2dd3ef454a6f6277733f0b4a374fab427fe5137462b31`.
+
+## 2026-12-21: Play 75가 처음 빌드였음을 확인, 1.0.4+76 AAB 생성
+
+- S25에 Play 내부 테스트로 75가 설치됐다(`installerPackageName=com.android.vending`, 12:48).
+  - 즐겨찾기(623·304)는 유지됐다.
+  - 홈 정류장 카드가 이전 모양이었다. 버스 행마다 정류장 이름이 있고 "이 정류장 주변 버스 위치" 버튼이 있었다.
+  - 설치된 `split_config.arm64_v8a.apk`의 `libapp.so`에 "이 정류장 주변 버스 위치" 문구가 있고 "N번 버스 위치 보기"가 없었다.
+    다시 만든 로컬 75와 해시도 달랐다. Play에 올라간 75는 처음 만든 75 AAB다.
+- 같은 75에 들어간 초정밀 스위치 수정은 S25에서 확인했다.
+  - 623 노선도에서 켜면 "목록 7대 · 지도 23대"였다.
+  - 홈으로 나갔다 돌아오면 설계대로 꺼졌고, 다시 켜면 "목록 6대 · 지도 24대"였다.
+  - 크래시 기록은 0건이었다.
+- 같은 versionCode는 다시 올릴 수 없어 `1.0.4+76`으로 올려 홈 카드 변경을 담았다.
+  - 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-76.aab`, 59,941,001바이트, `versionCode=76`.
+  - 서명은 `jar verified`이고 인증서 SHA-256은 72~75와 같다. `bus_stops.db`는 v5, 5,303행이다. mapping과 symbols 7개를 포함한다.
+  - `libapp.so`에 새 문구 "N번 버스 위치 보기"가 있고 옛 문구는 없다.
+  - SHA-256: `e230abad30f65f2073556abfa5ecff449880ac05f3eda772713454df89a8a7c8`.
