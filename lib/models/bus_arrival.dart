@@ -37,6 +37,10 @@ class BusArrival {
 
   BusInfo? get secondBus => busInfoList.length > 1 ? busInfoList[1] : null;
 
+  /// 화면에 쓸 방향. BIS의 내부 코드('0', '1')는 뜻이 없으므로 비운다.
+  String get directionText =>
+      RegExp(r'^\d*$').hasMatch(direction.trim()) ? '' : direction.trim();
+
   bool get hasArrival => busInfoList.isNotEmpty;
 
   bool get hasLowFloorBus => busInfoList.any((bus) => bus.isLowFloor);

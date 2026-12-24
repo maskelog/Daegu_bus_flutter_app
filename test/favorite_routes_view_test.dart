@@ -110,6 +110,14 @@ void main() {
     expect(find.text('도착 정보 확인 실패'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    // 상세 창에는 방향 내부 코드('0')를 내보이지 않는다.
+    await tester.tap(find.text('새동네아파트앞'));
+    await tester.pumpAndSettle();
+    expect(find.text('→ 0'), findsNothing);
+    expect(find.text('4 개소전'), findsNWidgets(2));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('삼산리 ↔ 유통단지'));
     await tester.pumpAndSettle();
     expect(opened.single.id, 'R304');

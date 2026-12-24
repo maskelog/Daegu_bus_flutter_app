@@ -1103,9 +1103,9 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
                               : colorScheme.onSurface,
                         ),
                       ),
-                      subtitle: a.direction.isNotEmpty
+                      subtitle: a.directionText.isNotEmpty
                           ? Text(
-                              a.direction,
+                              a.directionText,
                               style: TextStyle(
                                 color: colorScheme.onSurfaceVariant,
                                 fontSize: 12,
