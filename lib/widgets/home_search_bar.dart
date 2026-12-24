@@ -229,6 +229,7 @@ class HeaderCircleButton extends StatelessWidget {
   final VoidCallback onPressed;
   final String? semanticLabel;
   final String? semanticHint;
+  final Color? iconColor;
 
   const HeaderCircleButton({
     super.key,
@@ -236,6 +237,7 @@ class HeaderCircleButton extends StatelessWidget {
     required this.onPressed,
     this.semanticLabel,
     this.semanticHint,
+    this.iconColor,
   });
 
   @override
@@ -264,7 +266,7 @@ class HeaderCircleButton extends StatelessWidget {
             child: Center(
               child: Icon(
                 icon,
-                color: colorScheme.onSurfaceVariant,
+                color: iconColor ?? colorScheme.onSurfaceVariant,
                 size: 22,
               ),
             ),

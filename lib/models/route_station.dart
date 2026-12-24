@@ -138,17 +138,26 @@ class RouteStation {
     return 'RouteStation{$sequenceNo: $stationName $typeStr}';
   }
 
-  /// 동등성 비교 (ID와 순서 기준)
+  /// 노선 순서. [sequenceNo]는 방향마다 1부터 다시 시작하므로 방향을 먼저 본다.
+  static int compareInRoute(RouteStation a, RouteStation b) {
+    final byDirection = a.direction.compareTo(b.direction);
+    return byDirection != 0
+        ? byDirection
+        : a.sequenceNo.compareTo(b.sequenceNo);
+  }
+
+  /// 동등성 비교 (ID·방향·순서 기준)
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is RouteStation &&
         other.stationId == stationId &&
+        other.direction == direction &&
         other.sequenceNo == sequenceNo;
   }
 
   @override
-  int get hashCode => stationId.hashCode ^ sequenceNo.hashCode;
+  int get hashCode => Object.hash(stationId, direction, sequenceNo);
 }
 
 /// 정류장 유형 열거형

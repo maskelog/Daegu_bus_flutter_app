@@ -114,7 +114,9 @@ data class RouteStation(
     val stationId: String,
     val stationName: String,
     val sequenceNo: Int,
-    val direction: String
+    val direction: String,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
 )
 
 data class BusInfo(
@@ -539,11 +541,14 @@ class BusApiService(private val context: Context) {
                         stationId = stationObj.getString("bsId"),
                         stationName = stationObj.getString("bsNm"),
                         sequenceNo = stationObj.getDouble("seq").toInt(),
-                        direction = stationObj.getString("moveDir")
+                        direction = stationObj.getString("moveDir"),
+                        latitude = stationObj.optDouble("lat", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                        longitude = stationObj.optDouble("lng", 0.0).takeIf { it.isFinite() } ?: 0.0
                     )
                 )
             }
-            stationList.sortedBy { it.sequenceNo }
+            // seq는 방향(moveDir)마다 1부터 다시 시작한다. seq만으로 정렬하면 두 방향이 섞인다.
+            stationList.sortedWith(compareBy({ it.direction }, { it.sequenceNo }))
         } catch (e: Exception) {
             Log.e(TAG, "노선도 조회 오류: ${e.message}", e)
             emptyList()
@@ -716,9 +721,9 @@ class BusApiService(private val context: Context) {
                 put("stationId", station.stationId)
                 put("stationName", station.stationName)
                 put("sequenceNo", station.sequenceNo)
-                put("lat", 0.0)
-                put("lng", 0.0)
-                put("direction", station.direction ?: "")
+                put("lat", station.latitude)
+                put("lng", station.longitude)
+                put("direction", station.direction)
             }
             jsonArray.put(jsonObj)
         }

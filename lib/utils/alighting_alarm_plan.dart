@@ -8,7 +8,7 @@ class AlightingAlarmPlan {
   static const List<int> radiusOptions = [200, 300, 500];
   static const int defaultRadiusMeters = 300;
 
-  /// 하차 정류장보다 앞선 노선 정류장 목록 (노선 순서).
+  /// 하차 정류장과 같은 방향에서, 그보다 앞선 노선 정류장 목록 (노선 순서).
   ///
   /// 순환 노선처럼 같은 정류장이 두 번 나오는 경우를 위해 정류장 ID가 아니라
   /// `sequenceNo`로 자른다. 승차 위치를 모르므로 기점부터 모두 넘기고,
@@ -18,8 +18,9 @@ class AlightingAlarmPlan {
     RouteStation target,
   ) {
     final sorted = [...routeStations]
-      ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
+      ..sort(RouteStation.compareInRoute);
     return sorted
+        .where((s) => s.direction == target.direction)
         .where((s) => s.sequenceNo < target.sequenceNo)
         .where((s) => s.stationId.isNotEmpty)
         .toList();

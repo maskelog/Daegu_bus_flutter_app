@@ -554,7 +554,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         child: Text(
                           brand?.label ?? _routeTypeLabel(route),
                           style: TextStyle(
-                            color: badgeTextColor,
+                            // 옅은 배경 위라 흰 글자 대신 배지 색을 쓴다.
+                            color: badgeBorderWidth > 0
+                                ? badgeTextColor
+                                : badgeColor,
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),

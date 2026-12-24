@@ -387,7 +387,12 @@ class AppTheme {
       selectedColor: AppColorScheme.primaryLight, // Vibrant selected state
       side: BorderSide.none, // No borders
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      // 색을 빼면 밝은 테마에서 흰 글자로 그려진다.
+      labelStyle: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: AppColorScheme.onSurfaceLight,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       elevation: 2,
       selectedShadowColor:
@@ -516,7 +521,11 @@ class AppTheme {
       backgroundColor: AppColorScheme.surfaceVariantDark,
       selectedColor: AppColorScheme.primaryContainerDark,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      labelStyle: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: AppColorScheme.onSurfaceDark,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
     ),
 

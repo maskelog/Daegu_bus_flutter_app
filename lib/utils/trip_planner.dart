@@ -23,7 +23,7 @@ class TripPlanner {
   /// 노선 정류장 목록에서 출발 → 도착 구간을 찾는다.
   ///
   /// 출발 정류장 뒤에 나오는 가장 가까운 도착 정류장을 고른다. 도착이 출발보다
-  /// 앞에만 있으면(반대 방향) null. 같은 정류장이 두 번 나오는 순환 노선도 다룬다.
+  /// 앞에만 있거나 다른 방향 목록에만 있으면 null. 같은 정류장이 두 번 나오는 순환 노선도 다룬다.
   static TripLeg? findLeg(
     List<RouteStation> stations, {
     required Set<String> originIds,
@@ -33,6 +33,7 @@ class TripPlanner {
     for (var i = 0; i < stations.length; i++) {
       if (!originIds.contains(stations[i].stationId)) continue;
       for (var j = i + 1; j < stations.length; j++) {
+        if (stations[j].direction != stations[i].direction) break;
         if (!destinationIds.contains(stations[j].stationId)) continue;
         if (best == null || j - i < best.stopCount) {
           best = TripLeg(originIndex: i, destinationIndex: j, stations: stations);
