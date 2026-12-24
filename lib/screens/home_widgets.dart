@@ -5,11 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/bus_arrival.dart';
+import '../models/bus_route.dart';
+import '../models/precision_stop_focus.dart';
 import '../models/bus_stop.dart';
 import '../models/favorite_bus.dart';
 import '../services/alarm_service.dart';
+import '../services/precision_bus_positions.dart';
 import '../utils/route_branding.dart';
+import '../widgets/daegu_sample_button.dart';
 import '../widgets/unified_bus_detail_widget.dart';
+import 'map_screen.dart';
+import 'route_map_screen.dart';
 
 typedef BusColorResolver = Color Function(
   BuildContext context,
@@ -680,6 +686,7 @@ class HomeMainStationCard extends StatelessWidget {
   const HomeMainStationCard({
     super.key,
     required this.selectedStop,
+    this.precisionPositions,
     required this.isLoading,
     required this.errorMessage,
     required this.busArrivals,
@@ -693,6 +700,7 @@ class HomeMainStationCard extends StatelessWidget {
   });
 
   final BusStop? selectedStop;
+  final PrecisionBusPositions? precisionPositions;
   final bool isLoading;
   final String? errorMessage;
   final List<BusArrival> busArrivals;
@@ -707,6 +715,9 @@ class HomeMainStationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (selectedStop == null) return const SizedBox.shrink();
+    final positions = precisionPositions ?? PrecisionBusPositions();
+    final offered = <String>{};
+    final diagnostics = <String>{};
     final colorScheme = Theme.of(context).colorScheme;
 
     return Card(
@@ -763,7 +774,16 @@ class HomeMainStationCard extends StatelessWidget {
             else
               Column(
                 children: busArrivals.map((arrival) {
-                  return HomeRouteItem(
+                  // Browsing arrivals makes no precision requests. Open only the
+                  // tapped route, using the selected stop's stable identity.
+                  final id = arrival.routeId.trim();
+                  // 운행 종료면 보여 줄 차량이 없으니 버튼을 두지 않는다.
+                  final canShowPosition = arrival.firstBus != null &&
+                      !arrival.firstBus!.isOutOfService &&
+                      id.isNotEmpty &&
+                      offered.add('$id:${arrival.direction}');
+                  final stop = selectedStop!;
+                  final row = HomeRouteItem(
                     arrival: arrival,
                     stationId: selectedStop?.stationId ?? selectedStop?.id ?? '',
                     stationName: selectedStop?.name ?? '',
@@ -771,6 +791,52 @@ class HomeMainStationCard extends StatelessWidget {
                     isFavoriteBus: isFavoriteBus,
                     onToggleFavorite: onToggleFavorite,
                     onAlarmTap: onAlarmTap,
+                    showStationName: false,
+                    positionButtonKey: canShowPosition
+                        ? ValueKey('live-${stop.id}-$id-${arrival.direction}')
+                        : null,
+                    onShowPosition: canShowPosition
+                        ? () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => RouteMapScreen(
+                                  initialRoute: BusRoute(id: id, routeNo: arrival.routeNo,
+                                      routeTp: '', startPoint: '', endPoint: ''),
+                                  stopFocus: PrecisionStopFocus.fromArrival(stop, arrival),
+                                ),
+                              ),
+                            )
+                        : null,
+                  );
+                  if (!canShowPosition ||
+                      !(arrival.routeNo.trim() == '623' && positions.canSample(id) && diagnostics.add(id))) {
+                    return row;
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      row,
+                      DaeguSampleButton(
+                        key: ValueKey('sample-${stop.id}-$id'),
+                        compact: true,
+                        positions: positions,
+                        routeId: id,
+                        onSample: (sample) {
+                          if (!context.mounted ||
+                              ModalRoute.of(context)?.isCurrent == false) {
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MapScreen(
+                                routeId: id,
+                                initialDaeguSample: sample,
+                                sampleClock: positions.now,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   );
                 }).toList(),
               ),
@@ -791,9 +857,18 @@ class HomeRouteItem extends StatelessWidget {
     required this.isFavoriteBus,
     required this.onToggleFavorite,
     required this.onAlarmTap,
+    this.onShowPosition,
+    this.positionButtonKey,
+    this.showStationName = true,
   });
 
   final BusArrival arrival;
+  /// 정류장 카드 안에서는 제목에 이름이 있으니 행마다 다시 쓰지 않는다(false).
+  /// 즐겨찾기처럼 여러 정류장이 섞인 목록에서는 보여 준다.
+  final bool showStationName;
+  /// 선택 정류장 기준으로 이 노선 버스 위치(노선도·초정밀)를 연다. null이면 버튼을 숨긴다.
+  final VoidCallback? onShowPosition;
+  final Key? positionButtonKey;
   final String stationId;
   final String stationName;
   final BusColorResolver getBusColor;
@@ -915,17 +990,19 @@ class HomeRouteItem extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            stationName,
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                          if (showStationName) ...[
+                            Text(
+                              stationName,
+                              style: TextStyle(
+                                color: colorScheme.onSurfaceVariant,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
+                            const SizedBox(height: 2),
+                          ],
                           Text(
                             timeText1,
                             style: TextStyle(
@@ -934,7 +1011,15 @@ class HomeRouteItem extends StatelessWidget {
                               fontSize: 16,
                             ),
                           ),
-                          if (stopsText1.isNotEmpty)
+                          // '운행 종료'로 보이는 행은 위치 링크를 두지 않는다.
+                          if (onShowPosition != null && !isOutOfService && minutes >= 0)
+                            _PositionLink(
+                              key: positionButtonKey,
+                              routeNo: arrival.routeNo,
+                              text: stopsText1.isNotEmpty ? stopsText1 : '버스 위치',
+                              onPressed: onShowPosition!,
+                            )
+                          else if (stopsText1.isNotEmpty)
                             Text(
                               stopsText1,
                               style: TextStyle(
@@ -1039,6 +1124,60 @@ class HomeRouteItem extends StatelessWidget {
                   ),
                 ],
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 첫 버스의 "N 개소전"을 누르면 그 버스 위치(노선도)를 연다.
+/// 버튼을 따로 두지 않고, 버스가 어디 있는지 알려 주는 글자를 링크처럼 보이게 한다.
+class _PositionLink extends StatelessWidget {
+  const _PositionLink({
+    super.key,
+    required this.routeNo,
+    required this.text,
+    required this.onPressed,
+  });
+
+  final String routeNo;
+  final String text;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: '$routeNo번 버스 위치 보기',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onPressed();
+        },
+        child: Padding(
+          // 글자는 작아도 누르기 쉽게 위아래 여백을 둔다.
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.my_location_rounded, size: 12, color: color),
+              const SizedBox(width: 3),
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 14, color: color),
             ],
           ),
         ),

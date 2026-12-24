@@ -672,10 +672,10 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
             if (excludeHolidays) {
                 service.serviceScope.launch {
                     val isHoliday = withContext(Dispatchers.IO) {
-                        com.devground.daegubus.utils.HolidayGate.isTodayHolidayFresh()
+                        com.devground.daegubus.utils.HolidayGate.isScheduledDateHolidayFresh(computedTriggerTime)
                     }
                     if (isHoliday == true) {
-                        Log.w("BusAlertService", "🚫 오늘이 공휴일로 확인됨(신선 조회) - 자동알람 중단: $busNo")
+                        Log.w("BusAlertService", "🚫 예약일이 공휴일로 확인됨(신선 조회) - 자동알람 중단: $busNo")
                         stopAutoAlarmLightweight()
                     }
                 }

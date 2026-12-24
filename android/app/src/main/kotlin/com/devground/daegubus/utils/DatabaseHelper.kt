@@ -16,7 +16,9 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
     companion object {
         private const val TAG = "DatabaseHelper"
         private const val DATABASE_NAME = "bus_stops.db"
-        private const val DATABASE_VERSION = 4 // 현재 버전을 4로 설정 (기존 버전과 맞춤)
+        // 번들 DB의 PRAGMA user_version과 같다. 번들 DB를 바꾸면 함께 올린다.
+        // (scripts/refresh_bus_stop_coords.py, Dart DatabaseHelper.bundledDbVersion)
+        private const val DATABASE_VERSION = 5
 
         private var instance: DatabaseHelper? = null
 
@@ -47,6 +49,10 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
             Log.w(TAG, "기존 데이터베이스가 유효하지 않아 재생성합니다")
             dbPath.delete()
             copyDatabaseFromAssets(context, dbPath)
+        } else if (installedVersion(dbPath) < DATABASE_VERSION) {
+            // 헬퍼가 열기 전에 교체해야 이번 실행부터 새 정류장 좌표를 쓴다.
+            Log.i(TAG, "번들 정류장 DB가 더 새로워 교체합니다 (v$DATABASE_VERSION)")
+            copyDatabaseFromAssets(context, dbPath)
         }
     
         // 데이터베이스 확인
@@ -67,13 +73,26 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
         }
     }
 
+    private fun installedVersion(dbPath: File): Int {
+        return try {
+            SQLiteDatabase.openDatabase(dbPath.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.version
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "설치된 DB 버전 확인 실패: ${e.message}")
+            0
+        }
+    }
+
     // assets에서 데이터베이스 파일 복사
+    // 임시 파일에 쓴 뒤 바꿔 넣어, 같은 파일을 여는 Dart 쪽이 반쯤 쓴 DB를 읽지 않게 한다.
     private fun copyDatabaseFromAssets(context: Context, dbPath: File) {
         Log.d(TAG, "데이터베이스 복사 시작")
         dbPath.parentFile?.mkdirs()
+        val tempPath = File(dbPath.parentFile, "${dbPath.name}.copying-native")
         try {
             context.assets.open(DATABASE_NAME).use { inputStream ->
-                FileOutputStream(dbPath).use { outputStream ->
+                FileOutputStream(tempPath).use { outputStream ->
                     val buffer = ByteArray(1024)
                     var length: Int
                     var totalBytes = 0
@@ -82,8 +101,16 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
                         totalBytes += length
                     }
                     outputStream.flush()
+                    outputStream.fd.sync()
                     Log.d(TAG, "데이터베이스 복사 완료. 크기: $totalBytes bytes")
                 }
+            }
+            // 이전 DB의 WAL/저널이 새 파일에 적용되지 않도록 지운다.
+            for (suffix in listOf("-wal", "-shm", "-journal")) {
+                File(dbPath.path + suffix).delete()
+            }
+            if (!tempPath.renameTo(dbPath)) {
+                throw IOException("Failed to move copied database into place")
             }
             if (!dbPath.exists() || dbPath.length() == 0L) {
                 Log.e(TAG, "데이터베이스 복사 실패: 파일이 생성되지 않음")
@@ -299,6 +326,65 @@ class DatabaseHelper private constructor(private val context: Context) : SQLiteO
             Log.e(TAG, "getStationIdByBsId 오류 ($bsId): ${e.message}")
             null
         }
+    }
+
+    // station_id(10자리) 또는 bsId로 정류장 좌표 조회 (하차 알람용). 좌표가 없거나 0이면 null
+    suspend fun getStationCoordinates(ids: List<String>): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        val candidates = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) return@withContext null
+        try {
+            val db = readableDatabase
+            for (id in candidates) {
+                val coordinates = db.rawQuery(
+                    "SELECT latitude, longitude FROM bus_stops WHERE station_id = ? OR bsId = ? LIMIT 1",
+                    arrayOf(id, id)
+                ).use { c ->
+                    if (c.moveToFirst() && !c.isNull(0) && !c.isNull(1)) {
+                        val lat = c.getDouble(0)
+                        val lng = c.getDouble(1)
+                        if (lat != 0.0 && lng != 0.0) lat to lng else null
+                    } else {
+                        null
+                    }
+                }
+                if (coordinates != null) return@withContext coordinates
+            }
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "getStationCoordinates 오류 ($candidates): ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * 정류장마다 지나는 노선 번호 목록(route_list, "156, 402, 직행2" 형식)을 돌려준다.
+     * 키는 요청한 ID 그대로이며 station_id나 bsId 어느 쪽으로 물어도 된다. 없는 ID는 빠진다.
+     * 출발·도착 빠른 설정에서 두 정류장을 함께 지나는 버스를 네트워크 없이 고르는 데 쓴다.
+     */
+    suspend fun getRouteLists(ids: List<String>): Map<String, List<String>> = withContext(Dispatchers.IO) {
+        val result = linkedMapOf<String, List<String>>()
+        val candidates = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) return@withContext result
+        try {
+            val db = readableDatabase
+            for (id in candidates) {
+                db.rawQuery(
+                    "SELECT route_list FROM bus_stops WHERE station_id = ? OR bsId = ? LIMIT 1",
+                    arrayOf(id, id)
+                ).use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) {
+                        val routes = c.getString(0)
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        if (routes.isNotEmpty()) result[id] = routes
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "getRouteLists 오류 ($candidates): ${e.message}")
+        }
+        result
     }
 
     // 데이터베이스 강제 재설치

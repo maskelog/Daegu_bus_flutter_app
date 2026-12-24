@@ -678,6 +678,7 @@ class BusApiService(private val context: Context) {
                         put("bsGap", arrival.optInt("bsGap", -1))
                         put("bsNm", arrival.optString("bsNm", ""))
                         put("vhcNo2", arrival.optString("vhcNo2", ""))
+                        if (!arrival.isNull("crfId")) put("crfId", arrival.optString("crfId"))
                         put("busTCd2", arrival.optString("busTCd2", ""))
                         put("busTCd3", arrival.optString("busTCd3", ""))
                         put("busAreaCd", arrival.optString("busAreaCd", ""))

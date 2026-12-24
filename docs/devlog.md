@@ -13,6 +13,7 @@
 
 # 대구 버스 앱 개발 기록
 
+
 ## 2026-01-28: Android 16 Live Update 알림 구현
 
 > ⚠️ **폐기됨 (2026-02-16)**: 이 엔트리의 Reflection + `Notification.Builder` 접근은
@@ -1377,6 +1378,8 @@ AlarmService를 ChangeNotifier 코디네이터로 축소 (1,707 → 1,123줄, �
 ---
 
 ## 2026-07-06 (4차): 공휴일 데이터 보정 — 제헌절/노동절 필터 + 고정 공휴일 fallback
+
+> ⚠️ 제헌절/노동절 필터는 폐기됨 (2026-12-12). 2026년 이후 공휴일에는 적용하지 않는다.
 
 ### 배경 ("다음해 임시공휴일 반영되나" 점검에서 발견)
 - CDN 실측 결과 임시공휴일은 정상 수록(2025-01-27, 2025-06-03 확인), 연도
@@ -3278,3 +3281,339 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
   - 홈 도착 시간이 갱신된다.
   - 이어폰 확인이 예외 없이 응답한다(이어폰 미연결 상태에서만 확인).
   - flutter test 84개 통과, analyze 0건.
+
+## 2026-12-19: Play 업로드용 1.0.4+72 AAB 생성
+
+- main(fd706aa, PR #6 병합)에서 `build_release.ps1`과 같은 인자로 서명·난독화 AAB를 생성했다.
+  `flutter build appbundle --release --build-name=1.0.4 --build-number=72 --obfuscate --split-debug-info=build/debug-info --dart-define-from-file=.env.json`
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-72.aab`, 59,157,687바이트. 기본 `app-release.aab`와 같은 파일이다.
+- 번들 manifest: 패키지 `com.devground.daegubus`, `versionCode=72`, `versionName=1.0.4`.
+- R8 mapping(`proguard.map`)과 arm64-v8a·armeabi-v7a·x86_64 native debug symbols 6개를 포함한다.
+- 서명: `jarsigner -verify` 결과 `jar verified`. 서명 인증서 SHA-256이 71 AAB와 같다
+  (`8E:C1:68:01:…:BA:37:C1:6D`).
+- SHA-256: `f53e30b3e9c3f9ada2c7ebcadcd91abadcb80e0b55f1c874c5ec1a040f2fb851`.
+- PowerShell 5.1에서 스크립트 출력을 `*>&1`로 묶으면 Java 경고(stderr)가 오류로 처리돼 중단된다. 스크립트는 리다이렉트 없이 실행한다.
+- Play Console 업로드·배포는 수행하지 않았다.
+
+## 2026-12-19: 1.0.4+72 Play 내부 테스트 실기기 검증 (S25 Ultra, Android 17)
+
+- 사용자가 Play Console 내부 테스트에 +72를 올렸다. S25 Ultra에 Play 스토어로 1.0.4(72)가 설치됐다.
+- 확인:
+  - 홈의 근처·즐겨찾기·선택 정류장 도착 정보가 표시된다.
+  - 60초 자동 갱신이 동작한다(623 11분 → 10분 → 9분).
+  - 백그라운드에서 돌아오면 바로 새 값으로 갱신된다.
+  - 304번 노선 정류장 112개와 카카오 지도·정류장 마커가 표시된다.
+  - 304번 알람에서 Live Update 알림이 뜬다("3개소 전", 현재 위치, 진행 막대). "추적 중지"로 서비스와 알림이 정리된다.
+  - 인증서 오류·크래시·ANR 0건.
+- 테스트 중 USB 연결이 두 번 끊겨 다시 연결한 뒤 이어서 진행했다.
+
+## 2026-12-19: 노선 지도 실시간 버스 마커 복구, 정류장 DB 서버 기준 갱신
+
+### 원인
+- **버스 마커:** 노선 지도에 실시간 버스 마커가 하나도 그려지지 않았다.
+  - 앱은 `buses[].latitude/longitude`를 읽었다.
+  - 서버 `realtime/pos/{routeId}`는 `body[]`에 TM 좌표(`ngisXPos/ngisYPos`)만 준다.
+- **정류장 핀 위치:** 확대하면 정류장 핀이 카카오 지도의 정류장 아이콘과 수십 m 어긋나 보였다.
+  - 앱 DB 좌표는 서버 좌표와 일치했다(304번 112개 중 111개가 0.1m 이내).
+  - 어긋남은 대구시 BIS와 카카오의 정류장 데이터 차이다. 정류장마다 다르고, 칠성고가도로하단이 약 30m 어긋난다.
+  - 예전의 카카오 정류장 위치 보정 코드는 존재하지 않는 `BUS_STOP` 분류로 검색해서 한 번도 동작하지 않았다.
+- **번들 DB:** 서버와 비교하니 좌표가 0.5m 이상 어긋난 정류장이 228개였다(최대 200m). 서버에만 있는 정류장도 1,053개였다.
+
+### 변경
+- **`lib/utils/bus_positions.dart`**
+  - 서버 TM 좌표(GRS80 TM 동부원점, EPSG:5187)를 WGS84로 바꾸는 `daeguTmToWgs84`를 추가했다.
+  - 응답을 해석하는 `parseBusPositions`를 추가했다.
+  - `map_screen`이 이 함수로 버스 마커를 그린다. 마커 위치는 버스가 지금 있는 정류장 좌표다. 서버가 GPS가 아니라 정류장 단위로 위치를 준다.
+- **`scripts/refresh_bus_stops_db.py`**
+  - 전체 324개 노선의 정류장 목록으로 번들 DB를 갱신한다.
+  - 기존 정류장은 좌표, 이름, 노선 목록, bsId를 서버 값으로 바꾼다.
+  - 새 정류장 1,053개를 추가했다. wincId가 없거나 겹치면 bsId에 station_id를 넣는다.
+  - 서버에 없는 89개는 즐겨찾기가 끊기지 않도록 남겼다.
+  - 결과: 정류장 5,303개, `user_version`은 5다.
+- **DB 교체(네이티브·Dart)**
+  - 설치본 DB의 `user_version`이 번들보다 낮으면, 열기 전에 임시 파일에 복사한 뒤 바꿔 넣는다.
+  - 남은 WAL·저널 파일은 지운다.
+  - 기존 `onUpgrade`는 열린 파일을 지우고 다시 복사했다. 그래서 앱을 다시 시작하기 전까지 예전 데이터를 읽었다.
+
+### 검증
+- `flutter test`(93개) 통과, `flutter analyze` 문제 0건.
+- 에뮬레이터(Android 16)에서 기존 main 빌드를 설치하고 실행해 DB v4, 정류장 4,250개 상태를 만들었다. 이어서 이 브랜치 빌드로 업데이트했다.
+  - 실행하자마자 DB가 v5, 정류장 5,303개로 교체됐다. 무결성 검사도 통과했다.
+  - 304번 노선 지도의 WebView에서 버스 마커 11개가 서버 좌표에 그려진 것을 확인했다.
+
+## 2026-12-19: Play 업로드용 1.0.4+73 AAB 생성
+
+- `fix/bus-marker-tm-db-coords`(631669c, 버전 1.0.4+73)에서 `build_release.ps1`로 서명·난독화 AAB를 생성했다.
+  서명 키는 이 worktree에 없어 `ORG_GRADLE_PROJECT_STORE_FILE`로 메인 폴더의 keystore 경로를 지정했다.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-73.aab`, 59,234,875바이트. 기본 `app-release.aab`와 같은 파일이다.
+- 번들 manifest: 패키지 `com.devground.daegubus`, `versionCode=73`, `versionName=1.0.4`.
+- 번들 안 `bus_stops.db` 두 개(Android assets, Flutter assets)는 `user_version` 5, 5,303행이다.
+- R8 mapping(`proguard.map`)과 arm64-v8a·armeabi-v7a·x86_64 native debug symbols 6개를 포함한다.
+- 서명: `jarsigner -verify` 결과 `jar verified`. 서명 인증서 SHA-256이 72 AAB와 같다
+  (`8E:C1:68:01:…:BA:37:C1:6D`).
+- SHA-256: `73e02006fecf8c3f33e7c981b7003b4a3a5fa4607648ea23b1a5e660b5711e9f`.
+- flutter test 93개 통과, analyze 0건.
+- Play Console 업로드·배포는 수행하지 않았다.
+
+## 2026-12-11: 하차 정류장 도착 알람 추가
+
+- 요청: 버스를 탄 상태에서 내릴 정류장에 가까워지면 알람이 울리게 해 달라.
+- 방식: 버스 실시간 위치 대신 휴대폰 GPS를 쓰는 위치 포그라운드 서비스
+  (`AlightingAlarmService`, `foregroundServiceType="location"`,
+  `FOREGROUND_SERVICE_LOCATION`). 사용자가 직접 시작하므로 앱 사용 중 위치 권한만
+  쓰고 `ACCESS_BACKGROUND_LOCATION`은 추가하지 않았다.
+- 진입: 노선도 → 정류장 탭 → 도착 예정 시트의 "여기서 내릴 때 알려주기".
+  알림 거리 200/300/500m, 알람음 선택. 시트는 `isScrollControlled: true`로 바꿨다.
+- 좌표: 노선도 API가 좌표를 0으로 주므로 `DatabaseHelper.getStationCoordinates()`로
+  `bus_stops.db`의 `station_id`/`bsId`에서 찾는다. 하차 정류장 좌표가 없으면 시작하지 않는다.
+- 판정은 순수 클래스 `AlightingAlarmTracker`로 분리하고 JVM 단위 테스트 9개를 추가했다
+  (Kotlin 2.1 + JUnit 4 단독 실행으로 통과). Dart 쪽은 `AlightingAlarmPlan` 테스트와
+  manifest/서비스 소스 회귀 테스트를 `test/alighting_alarm_plan_test.dart`에 추가했다.
+- 신규 채널 `com.devground.daegubus/alighting_alarm` (`AlightingAlarmChannelHandler`).
+- 에뮬레이터용 샘플 경로 `docs/testing/alighting-alarm-banwoldang-to-dongdaegu.gpx`.
+- 미실행: 작업 환경에 Flutter/Android SDK가 없어 `flutter analyze`, `flutter test`,
+  Gradle 컴파일은 돌리지 못했다. 서비스·채널 코드는 android-all(API 34) jar와
+  androidx/Flutter 스텁으로 컴파일만 확인했다. Play Console FGS location 신고 필요.
+
+## 2026-12-11 (2차): 하차 알람 UI 다듬기와 CI gradlew 실행 권한
+
+- 노선도 상단에 켜진 하차 알람 배너(정류장·노선·"끄기") 추가. 노선 목록의 종 아이콘을
+  기점/종점과 같은 태그 형식의 "내릴 곳"(tertiary)으로 바꿨다.
+- 시작 버튼에 준비 중 표시(스피너), 성공 스낵바에 "끄기", GPS 꺼짐 스낵바에 "위치 설정" 액션.
+- 다이얼로그를 정류장 카드 + 전체 폭 거리 세그먼트 + 거리별 안내 문구 + 알람음 스위치로 정리하고 문구를 줄였다.
+- Android가 아닌 플랫폼에서는 시작 버튼을 숨긴다.
+- CI `Run Android unit tests and lint`가 `./gradlew: Permission denied`(exit 126)로 실패했다.
+  `android/gradlew`가 git에 100644로 저장돼 있었기 때문이라 실행 권한(100755)을 줬다.
+  같은 커밋의 `flutter analyze`와 `flutter test`는 통과했다.
+
+## 2026-12-11 (3차): 하차 알람 진행 카드
+
+- 사용자가 보낸 지하철 실시간 알림 화면을 참고해 노선도 상단 배너를 진행 카드로 바꿨다:
+  마지막 4정거장 가로 노선, 버스 아이콘·"내 위치" 말풍선, "N정거장 전 · 거리", 큰 "알람 끄기" 버튼,
+  도착 뒤 어두운 "곧 하차해주세요" 안내.
+- 네이티브 상태 조회에 정류장 이름·마지막 거리·남은 정거장·도착 여부를 더했고, 화면은 켜진 동안 3초마다 조회한다.
+- 도착 알림 제목을 "하차 정류장 도착" → "곧 하차해주세요"로 바꿨다(반경 밖에서 미리 울리므로 "지금"이 아닌 "곧").
+- `AlightingAlarmStatus`를 `lib/models/alighting_alarm_status.dart`로 분리하고 위젯 테스트
+  `test/alighting_progress_card_test.dart`(좁은 화면·다크 모드 오버플로 포함)를 추가했다.
+
+## 2026-12-11 (4차): lint MissingPermission 3건 처리
+
+- PR #3 CI의 `:app:lintDebug`가 기존 `MissingPermission` 3건(follow-up-status의 lint 게이트 항목)으로
+  실패했다. 같은 실행에서 Kotlin 컴파일, `:app:testDebugUnitTest`, `flutter analyze`, `flutter test`는 통과했다.
+- `NotificationHandler`의 일회성·오류 알림 2곳과 `StationTrackingService`의 사전 알림 1곳의
+  `notify()`를 `SecurityException` 처리로 감쌌다. 정류장 추적은 알림 권한이 없어도 `startForeground`까지 진행한다.
+- 첫 재실행은 Maven Central 429(Too Many Requests)로 Gradle 설정 단계에서 실패해 한 번 다시 돌렸다.
+
+## 2026-12-11 (5차): 에뮬레이터 확인과 하차 알람 수정
+
+- API 36 에뮬레이터에서 156번 "동대구역복합환승센터앞"을 300m로 켜고 반월당→동대구 GPX를 2배속으로 재생해 확인했다.
+  진행 카드·진행 알림의 남은 거리 갱신, 도착 시 "곧 하차해주세요" 카드·알림, TTS 2회(12초 간격),
+  도착 알림 "확인"·진행 알림 "알람 끄기"·카드 "알람 끄기"로 서비스와 알림이 모두 정리되는 것을 봤다.
+- 진동 수정: 도착 알림 채널의 기본 진동이 서비스의 긴 진동(0.9초×5)을 0.7초 만에 덮어썼다
+  (`dumpsys vibrator_manager`에서 `cancelled_superseded`). 채널을 `alighting_alert_v2`(진동 끔)로 바꾸고
+  예전 채널은 지운다. 수정 후 6.1초 패턴 전체가 `finished`.
+- TTS 수정: 설정의 "음성 안내 사용"을 꺼도 하차 알람은 말했다. `flutter.use_tts`를 확인하고,
+  출력 모드는 `BusAlertService`가 떠 있을 때만 갱신되는 `AppSettings` 사본 대신 `flutter.speaker_mode`를 먼저 읽는다.
+- 스낵바 수정: Flutter 3.47에서 `action`이 있는 SnackBar가 기본으로 계속 떠 있어(`persist`), 시작 스낵바가
+  노선도 하단을 가렸다. `persist: false`, 6초로 지정했다.
+- GPX는 동대구역(1569)을 지나도록 만들어져 환승센터앞까지는 최소 약 291m다. 환승센터앞으로 시험할 때는 300m 이상을 쓴다.
+
+## 2026-12-11 (6차): 노선 목록에서 바로 켜는 하차 알람
+
+- 사용자가 보낸 참고 화면(정류장 줄마다 알람 버튼, 켜진 곳만 채운 색)을 보고 노선도 정류장 목록을 바꿨다.
+  시트를 열지 않고 목록에서 한 번에 켜고 끌 수 있다. 줄 위젯은 `lib/widgets/route_station_row.dart`로 분리했다:
+  순번 원을 세로선으로 잇는 타임라인, 오른쪽 알림 버튼(꺼짐 외곽선·켜짐 primary 채움·처리 중 스피너), "내릴 곳"·기점·종점 태그.
+- 시트와 목록이 같은 다이얼로그·결과 스낵바를 쓰도록 `_showAlightingAlarmDialog`, `_showAlightingStartResult`로 묶었다.
+  목록에서 켰는데 좌표가 없으면 bsId 변환 ID로 한 번 더 시도한다(시트의 `_effectiveStationId`와 같은 역할).
+- 줄 전체 `InkWell`이 버튼의 접근성 라벨을 삼키는 문제가 있어 버튼을 `Semantics(container: true)`로 분리했다.
+- 에뮬레이터에서 목록 30번(동대구역복합환승센터앞)을 켜자 위에 진행 카드가 생기며 목록이 약 7줄 밀렸다.
+  카드 높이 변화만큼 스크롤을 보정하게 고쳤고, 켜고 끌 때 누른 줄이 같은 자리에 있는 것을 확인했다.
+- `test/route_station_row_test.dart` 4개 추가. `flutter analyze` 문제 없음, `flutter test` 92개 통과.
+
+## 2026-12-11 (7차): 출퇴근 즐겨찾기와 출발·도착으로 찾기
+
+- 요청: 정류장 이름을 입력해 출발·도착을 바로 정하는 간단한 찾기, 타는 버스가 일정한 사용자를 위한 출근·퇴근 즐겨찾기.
+  현재 상태는 [topics/commute-trip.md](topics/commute-trip.md).
+- 홈 맨 위에 출퇴근 카드 두 개(`CommuteSection`), 찾기 화면(`TripPlannerScreen`)을 추가했다. 결과 카드에서 승차·하차 알람을 바로 켠다.
+  하차 알람 다이얼로그를 `lib/widgets/alighting_alarm_dialog.dart`로 옮겨 노선도와 같이 쓴다.
+- 공통 노선은 로컬 DB `route_list`로 고른다. 이를 위해 네이티브 `getStationRouteLists`를 추가했다(MethodChannel 37개).
+- 에뮬레이터에서 반월당역(1번출구)1 ↔ 동대구역복합환승센터앞을 확인하다가, 사용자가 길 건너편 정류장을 고르면
+  "반대 방향"으로 결과가 비는 문제가 컸다. 고른 정류장 주변(탈 쪽 150m, 내릴 쪽 300m)을 묶어 함께 찾게 했다.
+  동대구역복합환승센터건너 → 반월당역(1번출구)1은 이제 "옆 환승센터앞에서 승차"하는 650번과
+  264m 떨어진 남문아파트앞에서 내리는 동구1-1을 보여 준다.
+- 검색 입력이 전역 테마의 알약 테두리를 물려받아 어색했다. 테두리·채움을 끈 평평한 입력으로 바꿨다.
+- `test/trip_planner_test.dart` 추가, `android_quality_regression_test.dart`의 메서드 목록 갱신.
+  `flutter analyze` 문제 없음, `flutter test` 102개 통과.
+
+## 2026-12-12: 출퇴근길 반복 승차 알람과 하차 설정 연결
+
+- PR #3 작업 트리에서 실제 승차 정류장·노선 ID를 홈 도착 정보까지 보존하고, 출퇴근 노선에서
+  기존 반복 알람을 추가하거나 수정한다. 원격 PR과 +71 지도 작업 트리는 병합하지 않았다.
+- 기존 공휴일·사용자 휴무일 동작을 재사용한다. 활성 알람 동기화 중 제외 옵션이 사라지는 문제와
+  날짜 변경 후 예약이 남는 문제를 수정했다. 자정 전 사전 알람도 실제 예약일을 확인한다.
+- 도착 임박 모드에서 모르는 정류장 수 0을 임박으로 판단하지 않는다. 탑승 후 수동 하차
+  알람은 출근·퇴근별 알림 거리/소리 옵션을 재사용하며 다른 활성 하차 알람의 교체를 확인한다.
+- 전국 초정밀 OpenAPI의 대구 실데이터와 실기기 위치/알림 동작은 별도 검증이 필요하다.
+- 검증: Flutter 분석 이슈 0건, 전체 Flutter 테스트 105건, Android JVM 단위 테스트 24건, 최종 디버그 APK 빌드 통과.
+  연결된 테스트 기기가 없어 GPS 실주행/설치와 잠금화면 알림은 확인하지 않았다.
+
+## 2026-12-12: 전국 초정밀 버스 위치를 노선도에 연결
+
+- 서버에서만 공공데이터 15157601 인증키를 사용하고, 검증된 지역·노선 대응과 최신 GNSS
+  수집 시각을 통과한 차량을 카카오 노선도에 표시한다. 미설정·오류·지연이면 기존 대구 BIS로 복귀한다.
+- 기기 GPS 좌표는 서버에 보내지 않는다. 승·하차 알람의 GPS/도착정보 판단은 변경하지 않았다.
+- 인증키 없이 공식 경로 호출 시 HTTP 401을 확인했다. 대구 623번 실데이터 및 운영 서버 적용은
+  승인된 키와 노선 대응 검증이 필요하다. 구성 절차는 [초정밀 버스 문서](topics/precision-bus.md) 참조.
+
+## 2026-12-12: 출퇴근 알람의 노동절·제헌절 대체공휴일 반영
+
+- 2026년부터 공휴일인 노동절과 제헌절을 복원했다. 2027년 대체공휴일 5월 3일과 7월 19일을
+  번들에 넣고, CDN 응답이나 신선·만료 캐시에서 빠져도 보완한다. 계산 fallback에도 새 규칙을 적용한다.
+- Android도 해당 날짜를 오프라인에서 건너뛴다. 공휴일 제외를 끈 알람은 그대로 울리며,
+  공휴일 제외를 쓰는 알람의 사용자 휴무일 설정은 보존한다.
+- Flutter 분석 이슈 0건, 전체 테스트 113건, Android JVM 단위 테스트 26건과 디버그 APK 빌드 통과.
+  실기기 날짜별 발화는 확인하지 않았다.
+
+
+## 2026-12-13: 623번 노선도 초정밀 일부 조회 (기본 꺼짐)
+- 지도 버튼과 별도 수동 POST를 추가. 시 웹 응답 모의 검증, 합산 5분 대기 및 일 24건 상한.
+- 운영자 파일/전국 GNSS/공공 BIS 정류장 기준 마커와 수동 일부 조회를 구분. 알람·GPS는 기존대로 유지.
+- 현장 TLS, 서비스 허용 범위, 실시간 위치와 기기 표시는 활성화 전에 추가 검증이 필요하다.
+
+## 2026-12-13: 홈 정류장 도착 목록에서 623번 초정밀 조회
+- 선택한 정류장의 검증된 623번 행에 초정밀 버튼 하나를 표시한다. 기존 지도에 이미 받은 위치를 전달해 중복 조회하지 않는다.
+- 일반 앱은 기본 비활성 상태다. 별도 디버그 진입점에서만 경대교건너·623번 예시 데이터로 화면 이동을 확인한다.
+
+
+## 2026-12-13: 정류장 초정밀 버튼 실기기 확인
+
+- Android 10 갤럭시 S9+에 클라우드 디버그 APK를 설치했다. 첫 빌드에서 HTTP CDN 차단으로 지도 흰 화면을 재현했다.
+- 지도 리소스를 HTTPS로 불러오고 SDK·지도 생성 준비를 기다리도록 수정했다. 수정 APK를 같은 서명으로 갱신했다.
+- 홈 → 경대교건너 → 623번 초정밀에서 실제 카카오 지도와 보라색 예시 차량 마커 2개를 확인했다. 공공데이터 인증키는 APK에 포함하지 않았으며 실시간 차량과 알람은 이 검증 범위에 포함하지 않았다.
+
+## 2026-12-13: 623번 웹 지도 표시점 일치
+
+- 차량 상세의 마지막 WGS84 표시점만 사용하고 잘못된 마지막 점·원시 GPS 대체를 차단했다.
+- 홈 디버그 화면의 임의 좌표 두 건을 관측 시각이 있는 시 지도 기록 한 건으로 교체했다.
+- 수동 조회 횟수 제한·만료·기본 지도·승하차 알림은 유지한다. [검증 기준](topics/precision-bus.md)
+
+- 623번 좌표 수정 v3 실기기: Galaxy S9+ (Android 10)에 `com.devground.daegubus.replay623`를 별도 설치했다. 기존 앱과 데이터는 유지했다. 홈 → 경대교건너 → 623 초정밀에서 카카오 지도 초기화와 연암네거리 도로 위 보라색 623 마커 1개를 확인했다. 2026-12-13 12:51:42 KST에 기록된 대구시 웹 좌표 1건의 재생이며, 운영 프록시 배포와 실시간 이동은 검증하지 않았다.
+
+- 623번 실데이터 USB 검증: Galaxy S9+의 별도 디버그 설치에서 일반 앱 홈으로 시작하여 초정밀을 한 번 눌렀다. 예시·재생 데이터 없이 대구시 BIS 웹의 Accubus 목록과 차량 상세를 각각 1회 요청했고, 2026-12-13 13:51:00 KST의 웹 보정점을 검단로 카카오 지도 마커와 대조했다. 게시판·알림 데이터와 휴대폰 위치 권한은 건드리지 않았다. 검증 후 임시 USB 포트와 1회용 서버를 닫았다. 운영 앱의 설치본 및 HTTPS 배포는 그대로다.
+
+- Cloudflare Workers 무료 HTTPS 파일럿 배포: `daegubus-623.blitzmaske.workers.dev`, 소스 `deploy/cloudflare/daegubus-623`. 인증 없는 요청은 404, 623번 사용자 탭만 허용한다. 단일 Durable Object가 한국시간 기준 5분 간격과 하루 24회의 전체 상한을 배포와 재시작 사이에도 유지한다. Galaxy S9+의 별도 `com.devground.daegubus.pilot623` 일반 홈에서 USB 중계 없이 HTTPS 200을 받았고 2026-12-13 15:44:48 KST에 관측한 623번 보정점이 달서구청 앞 카카오 지도에 표시됐다. 차량 조회 두 건, 최초 인증서 연결 검사 한 건만 예약됐다. 설치 키는 폰 Keystore로 보호하며 원래 배포 앱이나 GitHub는 변경하지 않았다.
+
+## 2026-12-13: 노선도·지도 초정밀 버스 위치 (accubus 직접 조회)
+
+- 노선도에서 선택한 노선 차량만 accubus에서 직접 받아 정류장 사이 행과 지도 마커로 표시. 상세는 `docs/topics/precision-bus.md`.
+- 지도 마커는 서버가 준 도로 좌표를 대기열로 따라가며 5초 갱신 사이에도 끊기지 않고 이동.
+- S9+(Android 10)에서 `CERTIFICATE_VERIFY_FAILED` 확인 → 올바른 중간 인증서를 이 클라이언트에만 추가해 해결. 304번 8~9대 표시 확인.
+- 디버그 빌드 `-P devAppIdSuffix=.precision`으로 기존 앱과 별도 설치 가능.
+
+## 2026-12-18: 선택한 정류장과 노선의 초정밀 표시·요청 제어
+
+- 기준: draft PR [#3](https://github.com/maskelog/Daegu_bus_flutter_app/pull/3)의 `1b5f8cf..d308564`(8커밋). 마지막 커밋의 [기존 CI](https://github.com/maskelog/Daegu_bus_flutter_app/actions/runs/49089029543)는 성공했다. [#2](https://github.com/maskelog/Daegu_bus_flutter_app/pull/2)는 이미 main에 병합된 정류장→홈·알림 사전진동 변경이다.
+- 홈 도착 목록에서 선택한 노선·정류장으로 들어가고 당시 도착 차량은 BIS의 차량 고유번호와 실제 방향으로 식별한다. 정류장을 바꾼 뒤 늦게 온 도착 응답을 버린다. 같은 이름의 정류장·모순된 구간을 임의로 선택하지 않는다.
+- 앱에서 대구 Accubus 직접 조회를 유지하되 상세 동시 요청·실패 재시도·오래된 움직임 재생을 줄였다. 운행 없음·지연/실패·배치 불가능을 구분하고 야간·확대 글씨에서 운행 상태와 관측 시각을 읽기 쉽게 했다.
+- 홈/잠금/화면 꺼짐/종료 시 초정밀 세션을 끝내고, 복귀 후에는 사용자 조작 전에 재개하지 않는다. 승차·하차 알림 및 배포 설정은 바꾸지 않았다.
+- 모의 요청: 정상 9대·첫 1분 110회(기존과 동일), 최대 동시 상세 40→4, 중지 후 늦은 목록으로 파생된 상세 40→0. 전체 단말 합산 제한을 뜻하지 않는다. 이번 클라우드에서는 Accubus DNS 해석이 되지 않아 운영 위치를 재확인하지 못했다. 기존 304 실기기 기록과 이번 자동 검증은 구분한다. [검증 명령과 데이터 경로](topics/precision-bus.md)
+
+## 2026-12-18: 대구시 버스 서버 인증서 교체(GlobalSign Root R46) 대응
+
+- 증상: S9+(Android 10)에서 도착 정보 없음, 노선 정류장 0개, 초정밀 조회 실패. 네이티브는 `Trust anchor for certification path not found`, Dart는 `CERTIFICATE_VERIFY_FAILED`.
+- 원인: businfo·accubus 서버 인증서가 `GlobalSign GCC R46 DV TLS CA 2025` → `GlobalSign Root R46` 체인으로 교체됨(발급 2026-12-16). Android 10 기기에는 R46 루트가 없다. 앱 변경과 무관: PR #3 이전 커밋(1b5f8cf) 빌드와 Codex 빌드(pr4precision)도 같은 기기에서 같은 오류로 실패함을 확인했다.
+- 수정: `res/raw/globalsign_root_r46.pem` + network_security_config에서 두 대구 서버만 R46 루트를 추가 신뢰(기기 루트 유지). Dart는 `lib/utils/daegu_tls.dart`의 SecurityContext를 accubus·DioClient·노선 상세 직접 조회에 적용. accubus가 잘못 보내는 중간 인증서 문제 때문에 R46 중간 인증서도 포함하고, 예전 R3 2020 중간 인증서도 남겼다. 검증은 끄지 않는다.
+- 확인: 기기 루트 없이 번들 인증서만으로 두 서버 HTTP 200. S9+에서 도착 정보 표시, 304번 정류장 112개, 초정밀 "목록 2대 · 지도 11대", 지도 "초정밀 위치 12/13대 확인", 인증서 오류 0건. flutter test 166개 통과.
+
+## 2026-12-18 (2차): 노선·방향이 바뀐 차량을 초정밀 조회 실패로 세지 않음
+
+- 증상: S25 Ultra(Android 17)에서 304번 초정밀이 계속 "위치 N대 표시 · 일부 갱신 실패".
+- 원인: 동시 상세 조회 4개 제한(PR #4)과는 무관했다. PC에서 같은 방식(4개 동시)으로 11대를 3회 조회하니 모두 HTTP 200, 최대 0.12초였다. 2240번이 목록에서는 방향 1, 상세에서는 방향 0으로 와서(종점 회차 직후로 추정) 불일치 차량으로 빠지면서 실패로도 집계됐다.
+- 수정: 노선·방향만 바뀐 차량은 표시에서만 빼고 실패로 세지 않는다. 상세가 다른 차량(crfId)을 돌려준 경우만 실패로 센다. 기존 테스트의 기대값을 바꿨고, 수정 전 코드에서 실패함을 확인했다.
+
+## 2026-12-19: 1.0.4+74 — 초정밀 버스·하차 알람·출퇴근 기능 포함 AAB
+
+- 증상: 사용자가 Play 내부 테스트에 +73을 올려 S25 Ultra를 업데이트했는데 초정밀 버스가 없었다.
+- 원인: 초정밀(accubus) 기능은 `codex/android-quality-refactor`에만 있었고 main에 병합된 적이 없다. 72·73은 main 기준이라 처음부터 빠져 있었다.
+  S25에 있던 초정밀 앱은 별도 패키지(`com.devground.daegubus.precision`, 12-18 직접 설치)다.
+- 수정: refactor 브랜치(하차 알람 PR #3, 초정밀 PR #4, R46·방향 불일치 PR #5 포함)를 병합했다. 충돌 해결 내용은 병합 커밋 메시지에 적었다.
+  일반 위치 대체 경로(`precision_bus_positions.dart`)도 realtime/pos의 TM 좌표를 `bus_positions.dart`로 변환한다.
+- 버전: 73은 Play에 업로드됐으므로 `1.0.4+74`.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-74.aab`, 59,938,309바이트.
+  - 번들 manifest `versionCode=74`, `AlightingAlarmService`·`FOREGROUND_SERVICE_LOCATION` 포함.
+  - 번들 정류장 DB `user_version` 5, 5,303행. R8 mapping과 3개 ABI native debug symbols 포함.
+  - 서명 `jar verified`, 인증서 SHA-256 72·73과 동일.
+  - SHA-256: `2edaf8369f5363a073d97402043e3f3da5836c060a644580b9953fbfcb32b2d3`.
+- 확인: flutter test 183개 통과, analyze 0건, Node 테스트 18개 통과. 실기기 검증과 Play 업로드는 하지 않았다.
+- Play 업로드 시: 위치 포그라운드 서비스(`foregroundServiceType="location"`)가 새로 들어가므로 Play Console
+  앱 콘텐츠의 포그라운드 서비스 권한 신고(용도 설명·시연 영상)가 필요할 수 있다.
+
+## 2026-12-20: 1.0.4+74 Play 내부 테스트 실기기 검증 (S25 Ultra, Android 17)
+
+- 사용자가 +74를 Play 내부 테스트에 올렸다. S25 Ultra에 Play 스토어로 1.0.4(74)가 설치됐다(즐겨찾기 유지).
+- 확인:
+  - 홈의 출퇴근 섹션, 즐겨찾기 623·304, 근처 정류장 도착 정보가 표시된다.
+  - 홈 → 정류장 → "이 정류장 주변 버스 위치" → 304: 선택한 도착 차량(2268, 19km/h)이 정류장 사이에 표시된다.
+  - 노선도 초정밀: "목록 3대 · 지도 8대". 지도에서 초정밀 차량 마커(2268)가 신천대로 도로 위에 보이고 "초정밀 위치 8/9대 확인 · 선택 차량 1대"로 표시된다.
+  - 화면 잠금 뒤 초정밀이 꺼지고(설계대로), 스위치로 다시 켜진다.
+  - 정류장 DB: 출발·도착 찾기(로컬 DB 검색)에서 "마위지"로 새 정류장 3600125200·3600148400이 나온다. v5 DB로 교체됐다.
+  - 하차 알람: 304 텍스빌 300m로 켜면 `AlightingAlarmService`가 위치 FGS(type 0x8)로 시작되고 진행 카드("2.9km 남았어요")가 보인다. 끄면 서비스와 알림이 정리된다.
+  - 크래시·ANR 0건.
+- 발견한 버그: 화면을 깨운 직후 앱을 열고 홈에서 623 초정밀로 들어가자 스위치가 꺼진 채 눌러도 켜지지 않았다.
+  앱을 홈으로 보냈다가 돌아오면 켜졌다. Flutter 수명 주기 값이 resumed가 아닌 채 남아 `_togglePrecision`이 바로 반환한 것으로 본다.
+  사용자 조작이면 보임 상태로 간주하도록 고쳤다(ca0fc3d, 회귀 테스트 추가). 재현 순서는 정확히 다시 만들지 못했다.
+- 홈 검색창은 서버 검색이라 정류장 번호(예: 00636)로는 결과가 없다. 기존 동작이다.
+
+## 2026-12-20: Play 업로드용 1.0.4+75 AAB 생성
+
+- 74에 초정밀 스위치 수정(ca0fc3d)을 더했다. 74는 Play에 업로드됐으므로 `1.0.4+75`.
+- 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-75.aab`, 59,938,181바이트.
+  - 번들 manifest `versionCode=75`. R8 mapping과 3개 ABI native debug symbols 포함.
+  - 서명 `jar verified`, 인증서 SHA-256 72~74와 동일.
+  - SHA-256: `49c311f2f4d71767bb20d8602ac530bb31e8590d2a37489cf41beda69d07f595`.
+- flutter test 184개 통과, analyze 0건. Play 업로드는 하지 않았다.
+
+## 2026-12-20: 홈 정류장 카드 도착 행 정리, 1.0.4+75 AAB 다시 생성
+
+- 요청: "이 정류장 주변 버스 위치" 버튼이 행마다 한 줄을 차지하고 뜻이 바로 드러나지 않았다.
+  - 첫 시도(행 안 "위치" 칩·아이콘 버튼)는 아이콘이 세 개가 돼 복잡하다는 의견에 따라 되돌렸다.
+  - 최종: 첫 버스의 "N 개소전" 글자를 파란 링크(⌖ N 개소전 ›)로 바꿔 누르면 선택 정류장 기준 노선도(초정밀)가 열린다.
+    툴팁·접근성 이름은 "N번 버스 위치 보기". "운행 종료"로 보이는 행에는 링크를 두지 않는다.
+- 정류장 카드 제목에 이름이 있으므로 버스 행의 정류장 이름 줄을 뺐다(즐겨찾기 버스 목록은 유지).
+- 노선도의 "선택한 정류장" 칩이 밝은 테마에서 흰 글자로 보이지 않던 문제를 색을 직접 지정해 고쳤다.
+- 에뮬레이터(Android 16, 밝은 테마)에서 화면과 링크 이동을 확인했다. flutter test 184개 통과, analyze 0건.
+- 앞서 만든 75 AAB는 업로드하지 않았다(사용자 확인). 같은 `1.0.4+75`로 다시 생성했다.
+  - 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-75.aab`, 59,941,011바이트, `versionCode=75`.
+  - 서명 `jar verified`, 인증서 SHA-256 72~74와 동일. R8 mapping과 3개 ABI native debug symbols 포함.
+  - SHA-256: `e0108cd491bff2742ac2dd3ef454a6f6277733f0b4a374fab427fe5137462b31`.
+
+## 2026-12-21: Play 75가 처음 빌드였음을 확인, 1.0.4+76 AAB 생성
+
+- S25에 Play 내부 테스트로 75가 설치됐다(`installerPackageName=com.android.vending`, 12:48).
+  - 즐겨찾기(623·304)는 유지됐다.
+  - 홈 정류장 카드가 이전 모양이었다. 버스 행마다 정류장 이름이 있고 "이 정류장 주변 버스 위치" 버튼이 있었다.
+  - 설치된 `split_config.arm64_v8a.apk`의 `libapp.so`에 "이 정류장 주변 버스 위치" 문구가 있고 "N번 버스 위치 보기"가 없었다.
+    다시 만든 로컬 75와 해시도 달랐다. Play에 올라간 75는 처음 만든 75 AAB다.
+- 같은 75에 들어간 초정밀 스위치 수정은 S25에서 확인했다.
+  - 623 노선도에서 켜면 "목록 7대 · 지도 23대"였다.
+  - 홈으로 나갔다 돌아오면 설계대로 꺼졌고, 다시 켜면 "목록 6대 · 지도 24대"였다.
+  - 크래시 기록은 0건이었다.
+- 같은 versionCode는 다시 올릴 수 없어 `1.0.4+76`으로 올려 홈 카드 변경을 담았다.
+  - 산출물: `build/app/outputs/bundle/release/daegu-bus-1.0.4-76.aab`, 59,941,001바이트, `versionCode=76`.
+  - 서명은 `jar verified`이고 인증서 SHA-256은 72~75와 같다. `bus_stops.db`는 v5, 5,303행이다. mapping과 symbols 7개를 포함한다.
+  - `libapp.so`에 새 문구 "N번 버스 위치 보기"가 있고 옛 문구는 없다.
+  - SHA-256: `e230abad30f65f2073556abfa5ecff449880ac05f3eda772713454df89a8a7c8`.
+
+## 2026-12-21: 1.0.4+76 S25 실기기 확인
+
+- Play 내부 테스트에서 76이 설치됐다(`installerPackageName=com.android.vending`, 13:32).
+  - 설치된 `libapp.so`가 로컬 76 AAB와 같았다(SHA-256 앞자리 `fcb7ee6f`).
+- 즐겨찾기(623·304)는 유지됐다.
+- 홈 정류장 카드(새동네아파트앞, 어두운 테마):
+  - 버스 행에 정류장 이름이 없다.
+  - 첫 버스 "N 개소전"이 "⌖ N 개소전 ›" 링크로 보인다.
+  - 즐겨찾기 버스 목록에는 정류장 이름이 그대로 있다.
+- 304의 "9 개소전"을 누르면 304 노선도가 "선택한 정류장 · 새동네아파트앞" 위치로 열린다.
+  - 초정밀 차량(2237)이 바로 표시됐다. 칩 글자는 어두운 테마에서도 잘 읽힌다.
+- 지도에서 "초정밀 위치 12/13대 확인", "새동네아파트앞 · 선택 차량 1대"가 나왔다.
+- 크래시 기록은 0건이었다.
