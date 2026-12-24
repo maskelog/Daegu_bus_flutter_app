@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/bus_route.dart';
@@ -9,6 +10,11 @@ class FavoriteRouteStore {
   FavoriteRouteStore._();
 
   static const String _key = 'favorite_routes';
+
+  static final ValueNotifier<int> _changes = ValueNotifier(0);
+
+  /// 저장이 끝날 때마다 알린다. 검색 등 다른 화면에서 바꿔도 노선도 탭이 따라간다.
+  static Listenable get changes => _changes;
 
   static Future<List<BusRoute>> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -49,5 +55,6 @@ class FavoriteRouteStore {
     await prefs.setStringList(_key, [
       for (final route in routes) jsonEncode(route.toJson()),
     ]);
+    _changes.value++;
   }
 }

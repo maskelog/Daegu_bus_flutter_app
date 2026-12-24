@@ -778,7 +778,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     final hasEnd =
         route.endPoint.trim().isNotEmpty && route.endPoint != '도착지 정보 없음';
     final corridor = (hasStart && hasEnd)
-        ? '${route.startPoint} ↔ ${route.endPoint}'
+        ? '${route.startPoint} ⇄ ${route.endPoint}'
         : null;
 
     final desc = _parseDescription(route.routeDescription);

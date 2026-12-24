@@ -60,6 +60,7 @@ class _FavoriteRoutesViewState extends State<FavoriteRoutesView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    FavoriteRouteStore.changes.addListener(_refresh);
     _refresh();
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted && !_inBackground && TickerMode.valuesOf(context).enabled) {
@@ -71,6 +72,7 @@ class _FavoriteRoutesViewState extends State<FavoriteRoutesView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FavoriteRouteStore.changes.removeListener(_refresh);
     _ticker?.cancel();
     super.dispose();
   }
@@ -160,16 +162,12 @@ class _FavoriteRoutesViewState extends State<FavoriteRoutesView>
     final index = _routes?.indexOf(route) ?? 0;
     await FavoriteRouteStore.remove(route.id);
     if (!mounted) return;
-    _refresh();
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text('${route.routeNo}번을 노선 즐겨찾기에서 뺐어요.'),
         action: SnackBarAction(
           label: '되돌리기',
-          onPressed: () async {
-            await FavoriteRouteStore.add(route, index: index);
-            if (mounted) _refresh();
-          },
+          onPressed: () => FavoriteRouteStore.add(route, index: index),
         ),
         persist: false,
         duration: const Duration(seconds: 5),
@@ -303,10 +301,10 @@ class _FavoriteRoutesViewState extends State<FavoriteRoutesView>
     final start = route.startPoint.trim();
     final end = route.endPoint.trim();
     bool known(String value) => value.isNotEmpty && !value.contains('정보 없음');
-    if (known(start) && known(end)) return '$start ↔ $end';
+    if (known(start) && known(end)) return '$start ⇄ $end';
     if (directions != null && directions.isNotEmpty) {
       final stations = directions.first.stations;
-      return '${stations.first.stationName} ↔ ${stations.last.stationName}';
+      return '${stations.first.stationName} ⇄ ${stations.last.stationName}';
     }
     return '${route.routeNo}번 노선도';
   }

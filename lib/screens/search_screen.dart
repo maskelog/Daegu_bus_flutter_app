@@ -467,7 +467,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String _routeSubtitle(BusRoute route) {
     final hasStart = route.startPoint.trim().isNotEmpty;
     final hasEnd = route.endPoint.trim().isNotEmpty;
-    if (hasStart && hasEnd) return '${route.startPoint} ↔ ${route.endPoint}';
+    if (hasStart && hasEnd) return '${route.startPoint} ⇄ ${route.endPoint}';
     final desc = route.routeDescription?.trim() ?? '';
     if (desc.isNotEmpty && desc != route.routeNo) return desc;
     return '';

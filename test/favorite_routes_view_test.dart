@@ -118,7 +118,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('삼산리 ↔ 유통단지'));
+    await tester.tap(find.text('삼산리 ⇄ 유통단지'));
     await tester.pumpAndSettle();
     expect(opened.single.id, 'R304');
     await tester.pumpWidget(const SizedBox.shrink());
@@ -148,9 +148,24 @@ void main() {
     expect(find.text('자주 보는 노선을 모아 보세요'), findsOneWidget);
     await tester.tap(find.text('되돌리기'));
     await tester.pumpAndSettle();
-    expect(find.text('삼산리 ↔ 유통단지'), findsOneWidget);
+    expect(find.text('삼산리 ⇄ 유통단지'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  // S25에서 확인: 검색으로 연 노선도에서 별을 누르고 돌아오면 탭이 빈 화면 그대로였다.
+  testWidgets('다른 화면에서 별을 누르면 열려 있던 탭에 바로 나타난다', (tester) async {
+    await pumpView(tester);
+    await FavoriteRouteStore.remove('R304');
+    await tester.pumpAndSettle();
+    expect(find.text('자주 보는 노선을 모아 보세요'), findsOneWidget);
+    await FavoriteRouteStore.add(_route);
+    await tester.pumpAndSettle();
+    expect(find.text('삼산리 ⇄ 유통단지'), findsOneWidget);
+    expect(find.text('5분'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await FavoriteRouteStore.remove('R304');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('노선도: 한 방향씩 보여 주고 별로 즐겨찾기한다', (tester) async {
