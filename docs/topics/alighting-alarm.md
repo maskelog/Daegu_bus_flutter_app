@@ -1,7 +1,7 @@
 # 하차 알람 (내릴 정류장 도착 알림)
 
 > 이 문서는 **현재 상태**를 서술한다. 변경 이력은 [devlog.md](../devlog.md)를 참조한다.
-> 마지막 갱신: 2026-12-11
+> 마지막 갱신: 2026-12-25
 
 ## 개요
 
@@ -70,7 +70,10 @@ GPS가 꺼져 있으면 스낵바의 "위치 설정"으로 시스템 위치 설�
 - `ACCESS_BACKGROUND_LOCATION`은 쓰지 않는다. 사용자가 화면에서 직접 시작하는
   위치 포그라운드 서비스라 "앱 사용 중" 권한으로 충분하다.
 - `FOREGROUND_SERVICE_LOCATION` 권한과 서비스 타입 `location`을 선언했다.
-  **Play Console의 앱 콘텐츠 > 포그라운드 서비스 권한 신고에 location 용도와 시연 영상이 필요하다.**
+  Play Console 포그라운드 서비스 권한 선언은 2026-12-25에 **내비게이션** 용도와 시연 영상으로 냈다.
+- **지오펜싱 용도로 신고하지 않는다.** Google이 2027-01-27부터 지오펜싱을 포그라운드 서비스 허용 용도에서 뺀다.
+  이 기능은 가는 동안 남은 정류장과 거리를 계속 안내하지만 반경 안에서 울리므로, 심사에서 지오펜싱으로 보면 Geofence API로 바꿔야 할 수 있다.
+- `ACCESS_FINE_LOCATION` 선언(기한 2027-01)도 주변 검색·내비게이션 용도로 냈다. targetSdk를 37로 올리면 한 번만 쓰는 위치는 위치 버튼이 필수다.
 - `LocationListener`의 `onStatusChanged`·`onProviderEnabled/Disabled`를 명시 구현해
   API 29 이하에서 `AbstractMethodError`를 피한다.
 
