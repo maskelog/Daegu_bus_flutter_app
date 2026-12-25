@@ -12,13 +12,16 @@ import '../services/alighting_alarm_service.dart';
 import '../services/api_service.dart';
 import '../widgets/alighting_alarm_dialog.dart';
 import '../widgets/alighting_progress_card.dart';
+import '../widgets/favorite_routes_view.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/precision_bus_row.dart';
 import '../widgets/precision_status.dart';
 import '../widgets/route_station_row.dart';
 import '../widgets/unified_bus_detail_widget.dart';
+import '../utils/favorite_route_store.dart';
 import '../utils/precision_bus_placement.dart';
 import '../utils/route_branding.dart';
+import '../utils/route_directions.dart';
 import 'map_screen.dart';
 
 class RouteMapScreen extends StatefulWidget {
@@ -50,6 +53,11 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   String? _errorMessage;
   BusRoute? _selectedRoute;
   List<RouteStation> _routeStations = [];
+  List<RouteDirection> _directions = const [];
+
+  /// 목록에 보여 주는 방향([RouteDirection.code])
+  String _visibleDirection = '';
+  bool _isFavoriteRoute = false;
 
   /// 켜져 있는 하차 알람 (노선 목록 표시와 상단 진행 카드용)
   AlightingAlarmStatus _alightingStatus = AlightingAlarmStatus.inactive;
@@ -189,19 +197,27 @@ class _RouteMapScreenState extends State<RouteMapScreen>
       _errorMessage = null;
       _selectedRoute = route;
       _routeStations = [];
+      _directions = const [];
       _focusedStopIndex = null;
+      _isFavoriteRoute = false;
     });
     _resetPrecision(route.id);
+    FavoriteRouteStore.contains(route.id).then((favorite) {
+      if (!mounted || _selectedRoute?.id != route.id) return;
+      setState(() => _isFavoriteRoute = favorite);
+    });
 
     // 정류장 목록과 상세 정보를 병렬 요청하되, 먼저 도착하는 쪽부터 UI 반영
     final stationsFuture = ApiService.getRouteStations(route.id)
         .then((data) {
           if (!mounted || _selectedRoute?.id != route.id) return;
           final stations = data.map((s) => RouteStation.fromJson(s)).toList()
-            ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
+            ..sort(RouteStation.compareInRoute);
           setState(() {
             _routeStations = stations;
+            _directions = splitRouteDirections(stations);
             _focusedStopIndex = widget.stopFocus?.indexIn(stations);
+            _visibleDirection = _initialDirection(stations);
           });
           WidgetsBinding.instance.addPostFrameCallback((_) {
             final anchor = _focusStopKey.currentContext;
@@ -233,6 +249,53 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     setState(() {
       _isLoading = false;
     });
+  }
+
+  List<RouteStation> get _visibleStations => [
+    for (final station in _routeStations)
+      if (station.direction == _visibleDirection) station,
+  ];
+
+  /// 처음 보여 줄 방향: 선택한 정류장 → 하차 알람 정류장 → 도착 정보의 방향 → 첫 방향
+  String _initialDirection(List<RouteStation> stations) {
+    final focused = _focusedStopIndex;
+    if (focused != null) return stations[focused].direction;
+    for (final station in stations) {
+      if (_isAlightingTarget(station)) return station.direction;
+    }
+    final wanted = widget.stopFocus?.direction;
+    if (_directions.any((d) => d.code == wanted)) return wanted!;
+    return _directions.isEmpty ? '' : _directions.first.code;
+  }
+
+  Future<void> _toggleFavoriteRoute() async {
+    final route = _selectedRoute!;
+    final favorite = !_isFavoriteRoute;
+    setState(() => _isFavoriteRoute = favorite);
+    if (favorite) {
+      await FavoriteRouteStore.add(route);
+    } else {
+      await FavoriteRouteStore.remove(route.id);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            favorite
+                ? '${route.routeNo}번을 노선 즐겨찾기에 넣었어요. 노선도 탭에서 볼 수 있어요.'
+                : '${route.routeNo}번을 노선 즐겨찾기에서 뺐어요.',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openFavoriteRoute(BusRoute route) async {
+    final result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute(builder: (_) => RouteMapScreen(initialRoute: route)),
+    );
+    if (result is BusStop && mounted) _showStationOnHome(result);
   }
 
   BusRoute _mergeRoute(BusRoute base, BusRoute detailed) {
@@ -398,12 +461,29 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     const SizedBox(width: 10),
                     Expanded(
                       child: HeaderTitlePill(
-                        leadingIcon: Icons.directions_bus_rounded,
+                        // 좁은 화면에서는 장식 아이콘보다 노선 번호가 먼저다.
+                        leadingIcon: MediaQuery.sizeOf(context).width < 400
+                            ? null
+                            : Icons.directions_bus_rounded,
                         title: _selectedRoute != null
                             ? '${_selectedRoute!.routeNo}번 버스'
                             : '버스 노선',
                       ),
                     ),
+                    if (_selectedRoute != null) ...[
+                      const SizedBox(width: 10),
+                      HeaderCircleButton(
+                        icon: _isFavoriteRoute
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        iconColor:
+                            _isFavoriteRoute ? colorScheme.primary : null,
+                        semanticLabel: _isFavoriteRoute
+                            ? '노선 즐겨찾기 해제'
+                            : '노선 즐겨찾기 추가',
+                        onPressed: _toggleFavoriteRoute,
+                      ),
+                    ],
                     if (_selectedRoute != null &&
                         _routeStations.isNotEmpty) ...[
                       const SizedBox(width: 10),
@@ -420,7 +500,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                             MaterialPageRoute(
                               builder: (context) => MapScreen(
                                 routeId: _selectedRoute!.id,
-                                routeStations: _routeStations,
+                                // 보고 있는 방향의 정류장만 핀으로 찍는다.
+                                routeStations: _visibleStations,
                                 precisionEnabled: _precisionEnabled,
                                 stopFocus: widget.stopFocus,
                                 trackerFactory: widget.trackerFactory,
@@ -467,11 +548,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             Expanded(
               child: _selectedRoute != null
                   ? _buildRouteDetails()
-                  : const _EmptyState(
-                      icon: Icons.route,
-                      title: '버스 노선 검색',
-                      subtitle: '상단 검색창에서 버스 번호를 입력하세요',
-                    ),
+                  : FavoriteRoutesView(onOpenRoute: _openFavoriteRoute),
             ),
           ],
         ),
@@ -515,6 +592,46 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     );
   }
 
+  Widget _buildDirectionSelector() {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: colorScheme.primary,
+          selectedForegroundColor: colorScheme.onPrimary,
+          foregroundColor: colorScheme.onSurfaceVariant,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        ),
+        segments: [
+          for (final direction in _directions)
+            ButtonSegment(
+              value: direction.code,
+              label: Semantics(
+                label: direction.label,
+                excludeSemantics: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      direction.terminal,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const Text('방향', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        selected: {_visibleDirection},
+        onSelectionChanged: (selection) =>
+            setState(() => _visibleDirection = selection.single),
+      ),
+    );
+  }
+
   Widget _buildRouteDetails() {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -553,7 +670,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                       Icon(Icons.location_on, color: colorScheme.primary),
                       const SizedBox(width: 8),
                       Text(
-                        '정류장 목록 (${_routeStations.length}개)',
+                        '정류장 목록 (${_visibleStations.length}개)',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: colorScheme.onSurface,
@@ -566,11 +683,22 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                   if (widget.stopFocus != null && !_isLoading && _focusedStopIndex == null)
                     Text('선택한 정류장의 구간을 특정할 수 없어 전체 노선을 표시해요.',
                         style: theme.textTheme.bodySmall),
+                  if (_directions.length > 1) ...[
+                    const SizedBox(height: 12),
+                    _buildDirectionSelector(),
+                  ],
                   const SizedBox(height: 8),
                   if (_routeStations.isNotEmpty)
                     ..._routeStations.asMap().entries.expand((entry) {
                       final index = entry.key;
                       final station = entry.value;
+                      if (station.direction != _visibleDirection) {
+                        return const <Widget>[];
+                      }
+                      bool sameDirection(int i) =>
+                          i >= 0 &&
+                          i < _routeStations.length &&
+                          _routeStations[i].direction == station.direction;
                       return [
                         if (index == _focusedStopIndex)
                           Align(
@@ -588,10 +716,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                             ),
                           ),
                         RouteStationRow(
-                          index: index,
+                          index: station.sequenceNo - 1,
                           station: station,
-                          isFirst: index == 0,
-                          isLast: index == _routeStations.length - 1,
+                          isFirst: !sameDirection(index - 1),
+                          isLast: !sameDirection(index + 1),
                           isAlightingTarget: _isAlightingTarget(station),
                           alightingBusy:
                               _alightingBusyStationId == station.stationId,
@@ -650,7 +778,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     final hasEnd =
         route.endPoint.trim().isNotEmpty && route.endPoint != '도착지 정보 없음';
     final corridor = (hasStart && hasEnd)
-        ? '${route.startPoint} ↔ ${route.endPoint}'
+        ? '${route.startPoint} ⇄ ${route.endPoint}'
         : null;
 
     final desc = _parseDescription(route.routeDescription);
@@ -805,47 +933,6 @@ class _RouteDescription {
     this.lastTm,
     this.tripCount,
   });
-}
-
-class _EmptyState extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _EmptyState({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 64, color: colorScheme.onSurfaceVariant),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _StationArrivalsSheet extends StatefulWidget {
@@ -1016,9 +1103,9 @@ class _StationArrivalsSheetState extends State<_StationArrivalsSheet> {
                               : colorScheme.onSurface,
                         ),
                       ),
-                      subtitle: a.direction.isNotEmpty
+                      subtitle: a.directionText.isNotEmpty
                           ? Text(
-                              a.direction,
+                              a.directionText,
                               style: TextStyle(
                                 color: colorScheme.onSurfaceVariant,
                                 fontSize: 12,

@@ -1199,9 +1199,9 @@ class _BusDetailModalContentState extends State<_BusDetailModalContent> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (widget.busArrival.direction.isNotEmpty)
+                        if (widget.busArrival.directionText.isNotEmpty)
                           Text(
-                            '\u2192 ${widget.busArrival.direction}',
+                            '\u2192 ${widget.busArrival.directionText}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -1428,7 +1428,9 @@ class _BusDetailModalContentState extends State<_BusDetailModalContent> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      bus.remainingStops,
+                      RegExp(r'^\d+$').hasMatch(bus.remainingStops.trim())
+                          ? '${bus.remainingStops.trim()} 개소전'
+                          : bus.remainingStops,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),

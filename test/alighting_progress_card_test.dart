@@ -143,6 +143,18 @@ void main() {
       expect(find.text('동대구역복합환승센터앞에서 내려요'), findsOneWidget);
     });
 
+    // S25에서 확인: '약령시건너(동성로입구)'와 하차 정류장 이름이 겹쳤다.
+    testWidgets('긴 정류장 이름이 옆 이름과 겹치지 않는다', (tester) async {
+      const stops = ['남문시장건너2', '반월당역(2번출구)', '약령시건너(동성로입구)', '경상감영공원건너'];
+      await _pump(tester, _status(distance: 1100, stops: stops), width: 380);
+      final labels = [
+        for (final stop in stops) tester.getRect(find.text(stop).last),
+      ];
+      for (var i = 0; i + 1 < labels.length; i++) {
+        expect(labels[i].right, lessThanOrEqualTo(labels[i + 1].left));
+      }
+    });
+
     testWidgets('a single target stop still draws', (tester) async {
       await _pump(
         tester,

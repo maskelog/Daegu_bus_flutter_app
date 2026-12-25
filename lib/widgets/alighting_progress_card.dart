@@ -233,9 +233,9 @@ class _RouteTrack extends StatelessWidget {
               return _inset + i * (width - 2 * _inset) / (names.length - 1);
             }
 
-            final slot = names.length == 1
-                ? width
-                : (width - 2 * _inset) / (names.length - 1);
+            // 이름 칸은 폭을 똑같이 나눈다. 점 간격으로 잡으면 양 끝 칸이 옆 칸을 덮는다.
+            final slot = width / names.length;
+            final gap = names.length == 1 ? 0.0 : 3.0;
             final busX = busIndex == null
                 ? null
                 : (beforeWindow ? _inset / 2 : xOf(busIndex));
@@ -293,8 +293,8 @@ class _RouteTrack extends StatelessWidget {
                 // 정류장 이름
                 for (var i = 0; i < names.length; i++)
                   Positioned(
-                    left: (xOf(i) - slot / 2).clamp(0.0, width - slot),
-                    width: slot,
+                    left: i * slot + (i == 0 ? 0 : gap),
+                    width: slot - (i == 0 || i == names.length - 1 ? 1 : 2) * gap,
                     top: _labelTop,
                     child: Text(
                       names[i],

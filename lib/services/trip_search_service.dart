@@ -186,7 +186,7 @@ class TripSearchService {
     final checked = await Future.wait([
       for (final candidate in candidates)
         if (candidate.routeId.isNotEmpty)
-          _routeStations(candidate.routeId).then(
+          routeStations(candidate.routeId).then(
             (stations) => (
               candidate: candidate,
               loaded: stations.isNotEmpty,
@@ -402,7 +402,8 @@ class TripSearchService {
     }
   }
 
-  static Future<List<RouteStation>> _routeStations(String routeId) async {
+  /// 노선 정류장 목록(방향 → 순서). 한 번 받으면 앱이 떠 있는 동안 다시 쓴다.
+  static Future<List<RouteStation>> routeStations(String routeId) async {
     final cached = _routeStationsCache[routeId];
     if (cached != null) return cached;
     try {
@@ -411,7 +412,7 @@ class TripSearchService {
           data
               .map((s) => RouteStation.fromJson(Map<String, dynamic>.from(s)))
               .toList()
-            ..sort((a, b) => a.sequenceNo.compareTo(b.sequenceNo));
+            ..sort(RouteStation.compareInRoute);
       if (stations.isNotEmpty) _routeStationsCache[routeId] = stations;
       return stations;
     } catch (_) {

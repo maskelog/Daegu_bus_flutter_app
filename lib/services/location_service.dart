@@ -81,6 +81,49 @@ class LocationService {
     }
   }
 
+  /// 가까운 정류장을 고르기 위한 위치(위도, 경도).
+  ///
+  /// [getCurrentLocation]은 빠르지만 오차가 수백 m일 수 있어, 길 건너편 정류장과
+  /// 헷갈리지 않도록 정확도를 높여 받는다. [ask]가 false면 권한을 묻지 않는다.
+  static Future<(double, double)?> locateForStops({required bool ask}) async {
+    try {
+      if (ask) {
+        if (!await requestLocationPermission()) {
+          await openAppSettings();
+          return null;
+        }
+        if (!await Geolocator.isLocationServiceEnabled()) {
+          await Geolocator.openLocationSettings();
+          return null;
+        }
+      } else if (!await Permission.location.isGranted ||
+          !await Geolocator.isLocationServiceEnabled()) {
+        return null;
+      }
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 8),
+          ),
+        );
+      } catch (_) {
+        final last = await Geolocator.getLastKnownPosition();
+        // 오래된 위치로 "가까운 정류장"을 안내하지 않는다.
+        if (last != null &&
+            DateTime.now().difference(last.timestamp) <
+                const Duration(minutes: 5)) {
+          position = last;
+        }
+      }
+      return position == null ? null : (position.latitude, position.longitude);
+    } catch (e) {
+      debugPrint('정류장용 위치 확인 실패: $e');
+      return null;
+    }
+  }
+
   // 두 위치 사이의 거리 계산 (미터 단위)
   static double calculateDistance(
       double lat1, double lon1, double lat2, double lon2) {

@@ -19,7 +19,8 @@ class PrecisionBusPlacement {
 
 /// 차량의 직전·다음 정류장 ID로 노선 정류장 목록 안의 자리를 찾는다.
 ///
-/// 같은 정류장이 양방향에 다 있으면(기·종점 등) 다음 정류장까지 맞는 쪽을 고른다.
+/// 차량과 방향이 다른 정류장은 보지 않는다. 방향 정보가 없는 목록이면 전체를 본다.
+/// 같은 정류장이 여러 번 나오면 다음 정류장까지 맞는 쪽을 고른다.
 /// 한쪽만 알려진 경우 유일한 정류장만 쓴다. 두 ID가 노선에서 서로 모순되거나
 /// 반복 구간을 구분할 수 없으면 추정하지 않는다. 지도상의 실측 위치는 별개다.
 List<PrecisionBusPlacement> placePrecisionBuses(
@@ -28,10 +29,15 @@ List<PrecisionBusPlacement> placePrecisionBuses(
 ) {
   final placements = <PrecisionBusPlacement>[];
   for (final bus in buses) {
-    final index = _afterIndex(stations, bus.fix.prevStopId, bus.fix.nextStopId);
+    final index = _afterIndex(
+      stations,
+      bus.moveDir,
+      bus.fix.prevStopId,
+      bus.fix.nextStopId,
+    );
     if (index == null) continue;
     double? meters;
-    if (index + 1 < stations.length) {
+    if (_continues(stations, index)) {
       final next = stations[index + 1];
       if (next.stationId == bus.fix.nextStopId &&
           (next.latitude ?? 0) != 0 &&
@@ -57,15 +63,29 @@ List<PrecisionBusPlacement> placePrecisionBuses(
   return placements;
 }
 
-int? _afterIndex(List<RouteStation> stations, String prevId, String nextId) {
+/// [index]번 다음 정류장이 같은 방향으로 이어지는지
+bool _continues(List<RouteStation> stations, int index) =>
+    index + 1 < stations.length &&
+    stations[index + 1].direction == stations[index].direction;
+
+int? _afterIndex(
+  List<RouteStation> stations,
+  String moveDir,
+  String prevId,
+  String nextId,
+) {
   final prev = <int>[];
   final next = <int>[];
   final exact = <int>[];
   for (var i = 0; i < stations.length; i++) {
+    final direction = stations[i].direction;
+    if (direction.isNotEmpty && moveDir.isNotEmpty && direction != moveDir) {
+      continue;
+    }
     if (prevId.isNotEmpty && stations[i].stationId == prevId) {
       prev.add(i);
       if (nextId.isNotEmpty &&
-          i + 1 < stations.length &&
+          _continues(stations, i) &&
           stations[i + 1].stationId == nextId) {
         exact.add(i);
       }
@@ -74,7 +94,11 @@ int? _afterIndex(List<RouteStation> stations, String prevId, String nextId) {
   }
   if (exact.length == 1) return exact.single;
   if (prev.isNotEmpty && next.isNotEmpty) return null;
-  if (prev.length == 1 && prev.single < stations.length - 1) return prev.single;
-  if (next.length == 1 && next.single > 0) return next.single - 1;
+  if (prev.length == 1 && _continues(stations, prev.single)) return prev.single;
+  if (next.length == 1 &&
+      next.single > 0 &&
+      _continues(stations, next.single - 1)) {
+    return next.single - 1;
+  }
   return null;
 }
