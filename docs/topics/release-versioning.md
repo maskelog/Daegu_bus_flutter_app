@@ -1,7 +1,7 @@
 # 릴리스 버전 관리
 
 > 이 문서는 **현재 상태**를 서술한다. 변경 이력은 [devlog.md](../devlog.md)를 참조한다.
-> 마지막 갱신: 2026-12-24
+> 마지막 갱신: 2026-12-26
 
 ## 현재 버전
 
@@ -74,6 +74,8 @@ Play 배포본을 검증했다(상태: `검증됨`, 내부 테스트 트랙).
 
 상태가 바뀌면 [devlog.md](../devlog.md)에 날짜·대상 `versionCode`·Console 결과를
 append하고, 이 절을 현재 상태로 갱신한다.
+
+스토어 이미지와 한국어 설명문은 [`distribution/play_store/`](../../distribution/play_store/README.md)에 있다(78 화면 기준, Console 미반영).
 
 ## 규칙
 

@@ -1,0 +1,37 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>대구버스 스토어 이미지</title>
+<!-- ?s=1..7 으로 한 장씩 1080x1920 렌더링. raw/ 는 실제 앱 화면 캡처 -->
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1080px;height:1920px;overflow:hidden;position:relative;font-family:"Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;
+ --bg:#e6eefc;--ink:#0f172a;--sub:#475569;--line:#2563eb;--node:#fff;background:var(--bg);color:var(--ink)}
+body.blue{--bg:#2563eb;--ink:#fff;--sub:#dbeafe;--line:#fff;--node:#2563eb}
+body.navy{--bg:#0f1f4b;--ink:#fff;--sub:#c3d3f5;--line:#6ea0ff;--node:#0f1f4b}
+.route{position:absolute;top:112px;left:0;width:1080px;height:12px;background:var(--line)}
+.first .route{left:102px;width:978px}.last .route{width:102px}
+.stop{position:absolute;left:80px;top:94px;width:48px;height:48px;border-radius:50%;border:12px solid var(--line);background:var(--node)}
+.name{position:absolute;left:128px;top:91px;height:54px;line-height:52px;padding:0 24px 0 22px;background:var(--bg);font-size:34px;font-weight:700}
+h1{position:absolute;left:80px;top:196px;font-size:80px;line-height:1.24;font-weight:800;letter-spacing:-.035em;white-space:pre-line}
+p{position:absolute;left:80px;top:416px;font-size:37px;font-weight:500;color:var(--sub);letter-spacing:-.02em}
+.phone{position:absolute;left:120px;top:528px;width:840px;height:1840px;border:16px solid #111827;border-radius:84px;overflow:hidden;background:#fff;box-shadow:0 30px 70px rgba(15,31,75,.28)}
+.phone img{width:100%;display:block}
+.pop{position:absolute;overflow:hidden;box-shadow:0 26px 60px rgba(15,31,75,.38)}
+.pop img{display:block;position:absolute}
+</style><body><div class="route"></div><div class="stop"></div><div class="name"></div><h1></h1><p></p><div class="phone"><img></div>
+<script>
+const S=[
+["blue first","근처 정류장","대구역에 서면\n탈 버스가 보여요","가까운 정류장과 도착 시간을 첫 화면에서","01_home"],
+["","도착 정보","이번 버스도,\n그다음 버스도","정류장별 도착 시간과 남은 정거장","02_arrivals"],
+["","초정밀 위치","버스가 어디쯤인지\n정류장 사이까지","노선도에서 보는 차량 위치와 속도","03_precision"],
+["","출발 · 도착","두 정류장만 고르면\n한 번에 가는 버스","몇 정거장 이동하는지까지 함께","04_trip"],
+["navy","실시간 알림","다른 앱을 보면서도\n버스를 따라가요","알림에서 지금 위치와 남은 정거장 확인","05_notification_bg"],
+["","하차 알람","내릴 곳에 가까워지면\n먼저 알려드려요","남은 정거장과 거리를 한눈에","06_alighting"],
+["last","자동 알람","출근 시간마다\n알아서 울려요","요일 반복, 공휴일 제외, 음성 안내","07_auto_alarm"]];
+const i=(+new URLSearchParams(location.search).get('s')||1)-1,[c,n,h,p,f]=S[i],q=s=>document.querySelector(s);
+document.body.className=c;q('.name').textContent=n;q('h1').textContent=h;q('p').textContent=p;q('.phone img').src=`raw/${f}.png`;
+function pop(src,x,y,w,cx,cy,cw,ch,r,iw){const k=w/cw,d=document.createElement('div');d.className='pop';
+ d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${ch*k}px;border-radius:${r}px`;
+ d.innerHTML=`<img src="raw/${src}.png" style="width:${iw*k}px;left:${-cx*k}px;top:${-cy*k}px">`;document.body.append(d)}
+if(i==2)q('.phone').style.cssText='left:180px;width:720px';
+if(i==3)pop('04_trip',40,1030,1000,44,666,992,480,46,1080);
+if(i==4)pop('05_notification_card',40,1030,1000,0,0,996,495,60,996);
+</script></body></html>
