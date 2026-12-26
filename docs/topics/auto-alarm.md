@@ -88,8 +88,14 @@
 - `customExcludeDates`는 공휴일 리스트에 결합되어 동일하게 스킵 처리됨 (설정 화면에서 캘린더 피커로 관리)
 - 출근 알람(`isCommuteAlarm == true`): TTS 스피커 강제. 퇴근 알람: 이어폰 전용 —
   상세는 [tts-audio.md](tts-audio.md)
-- 음성 알림을 끄면(`useTTS=false`) 무음이 아니라 추적 시작 시 알람음을 최대 60초 반복 재생한다
-  (퇴근 알람은 이어폰 연결 시에만). 편집 화면에는 이 안내가 없다.
+- 알림 소리는 편집 화면에서 셋 중 하나를 고른다.
+  - 음성 안내: `useTTS=true, silent=false`
+  - 알람음: `useTTS=false, silent=false`. 추적 시작 시 알람음을 최대 60초 반복 재생한다(퇴근 알람은 이어폰 연결 시에만).
+    도착 음성은 전역 음성 설정을 따르므로 알람음을 골라도 도착 때 음성이 나올 수 있다.
+  - 무음: `useTTS=false, silent=true`. 음성, 시작 알람음, 도착 임박 진동을 모두 내지 않고 알림만 갱신한다.
+- `silent`가 없는 예전 저장 데이터는 `false`로 읽는다. 값은 예약 인텐트, `auto_alarm_store`(재부팅 재등록),
+  다음 회차 인텐트, `TrackingInfo.silent`까지 전달돼야 한다. 한 곳이라도 빠지면 무음 알람이 소리를 낸다.
+- 무음 알람을 추적하는 중에 같은 노선의 승차 알람을 직접 켜면 `silent`가 풀린다.
 - 알람 저장은 SharedPreferences 기반, 수동 중지 플래그 별도 관리
 - 저장된 알람의 `isActive=false`는 모든 복원·새로고침 경로에서 예약 차단 조건이다.
   `AlarmService.loadAutoAlarms()`는 비활성 알람을 활성 목록이나 스케줄러에 넣지 않고,
