@@ -70,6 +70,7 @@ class AlarmScheduler {
         'stationId': effectiveStationId,
         'useTTS': alarm.useTTS,
         'silent': alarm.silent,
+        'vibrate': alarm.vibrate,
         'hour': scheduledTime.hour,
         'minute': scheduledTime.minute,
         'repeatDays': alarm.repeatDays,

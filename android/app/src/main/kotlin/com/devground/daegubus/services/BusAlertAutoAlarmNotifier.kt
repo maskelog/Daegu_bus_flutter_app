@@ -18,6 +18,7 @@ import com.devground.daegubus.R
 import com.devground.daegubus.models.BusInfo
 import com.devground.daegubus.utils.NotificationHandler
 import com.devground.daegubus.utils.startTrackingForeground
+import com.devground.daegubus.utils.AlarmVibration
 import com.devground.daegubus.utils.AutoAlarmRuntimePolicy
 import com.devground.daegubus.utils.StationIdPolicy
 import kotlinx.coroutines.Dispatchers
@@ -592,7 +593,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
     // handleAutoAlarmLightweight/stopAutoAlarmLightweight/updateAutoAlarmBusInfo는
     // BusAlertService에서 이관 (2026-07-25). Log 태그는 원래 동작 그대로
     // "BusAlertService"를 유지한다 (이 클래스 자체 TAG와 다름).
-    fun handleAutoAlarmLightweight(busNo: String, stationName: String, remainingMinutes: Int, currentStation: String, routeId: String, stationId: String, useTTS: Boolean = true, isCommuteAlarm: Boolean = false, alarmHour: Int = -1, alarmMinute: Int = -1, targetAlarmTime: Long = 0L, excludeHolidays: Boolean = false, silent: Boolean = false) {
+    fun handleAutoAlarmLightweight(busNo: String, stationName: String, remainingMinutes: Int, currentStation: String, routeId: String, stationId: String, useTTS: Boolean = true, isCommuteAlarm: Boolean = false, alarmHour: Int = -1, alarmMinute: Int = -1, targetAlarmTime: Long = 0L, excludeHolidays: Boolean = false, silent: Boolean = false, vibrate: Boolean = false) {
         try {
             Log.d("BusAlertService", "🔔 자동알람 경량화 모드 처리: $busNo 번, $stationName, routeId=$routeId, stationId=$stationId, TTS=$useTTS")
 
@@ -675,12 +676,14 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
                 Log.d("BusAlertService", "📵 알람 사운드 재생 안함: TTS=$useTTS, 무음=$silent, 출근=$isCommuteAlarm")
             }
 
+            if (vibrate) AlarmVibration.start(service)
+
             // 📌 핵심: 실시간 추적 시작 → 첫 API 응답 시 실제 도착 정보로 TTS 발화
             // (기존: 의미 없는 "알람이 시작되었습니다" 멘트 제거 → 실제 "N분 후 도착" 발화)
             if (routeId.isNotBlank() && StationIdPolicy.isValid(stationId)) {
                 Log.d("BusAlertService", "🔔 자동알람: 실시간 추적 시작 ($routeId, $stationId)")
                 service.addMonitoredRoute(routeId, stationId, stationName)
-                service.startTracking(routeId, stationId, stationName, busNo, isAutoAlarm = true, isCommuteAlarm = isCommuteAlarm, exactAlarmTriggerTime = computedTriggerTime, silent = silent)
+                service.startTracking(routeId, stationId, stationName, busNo, isAutoAlarm = true, isCommuteAlarm = isCommuteAlarm, exactAlarmTriggerTime = computedTriggerTime, silent = silent, vibrate = vibrate)
             } else if (routeId.isNotBlank()) {
                 service.serviceScope.launch {
                     val fixedStationId =
@@ -697,6 +700,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
                             isCommuteAlarm = isCommuteAlarm,
                             exactAlarmTriggerTime = computedTriggerTime,
                             silent = silent,
+                            vibrate = vibrate,
                         )
                     } else {
                         Log.e("BusAlertService", "❌ 자동알람 stationId 보정 실패: routeId=$routeId, stationId=$stationId")

@@ -69,8 +69,11 @@ class AutoAlarm {
   /// TTS 사용 여부
   final bool useTTS;
 
-  /// 무음 여부. true면 음성·알람음·진동 없이 알림만 표시한다.
+  /// 무음 여부. true면 음성·알람음·진동 없이 알림만 표시한다([vibrate] 제외).
   final bool silent;
+
+  /// 진동 알림 여부. silent와 함께 쓰며, 소리 없이 진동으로 알린다.
+  final bool vibrate;
   final bool isCommuteAlarm;
 
   /// 생성자
@@ -88,6 +91,7 @@ class AutoAlarm {
     this.isActive = true,
     this.useTTS = true,
     this.silent = false,
+    this.vibrate = false,
     this.isCommuteAlarm = true,
   });
 
@@ -133,6 +137,7 @@ class AutoAlarm {
       isActive: json['isActive'] ?? true,
       useTTS: json['useTTS'] ?? true,
       silent: json['silent'] ?? false,
+      vibrate: json['vibrate'] ?? false,
       isCommuteAlarm: json['isCommuteAlarm'] ?? true,
     );
   }
@@ -153,6 +158,7 @@ class AutoAlarm {
       'isActive': isActive,
       'useTTS': useTTS,
       'silent': silent,
+      'vibrate': vibrate,
       'isCommuteAlarm': isCommuteAlarm,
       'scheduledTime': getNextAlarmTime(holidays: null)?.toIso8601String(),
     };
@@ -305,6 +311,7 @@ class AutoAlarm {
     bool? isActive,
     bool? useTTS,
     bool? silent,
+    bool? vibrate,
     bool? isCommuteAlarm,
   }) {
     return AutoAlarm(
@@ -321,6 +328,7 @@ class AutoAlarm {
       isActive: isActive ?? this.isActive,
       useTTS: useTTS ?? this.useTTS,
       silent: silent ?? this.silent,
+      vibrate: vibrate ?? this.vibrate,
       isCommuteAlarm: isCommuteAlarm ?? this.isCommuteAlarm,
     );
   }

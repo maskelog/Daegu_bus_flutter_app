@@ -593,8 +593,9 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             alertOnArrivalOnly = intentAlertOnArrivalOnly
             val excludeHolidays = intent?.getBooleanExtra("excludeHolidays", false) ?: false
             val silent = intent?.getBooleanExtra("silent", false) ?: false
+            val vibrate = intent?.getBooleanExtra("vibrate", false) ?: false
             Log.d(TAG, "🔔 자동알람 경량화 모드 시작: $autoAlarmBusNo 번, $autoAlarmStationName, TTS=$useTTS, ArrivalOnly=$alertOnArrivalOnly")
-            autoAlarmNotifier.handleAutoAlarmLightweight(autoAlarmBusNo, autoAlarmStationName, remainingMinutes, currentStationText, routeIdText, stationIdText, useTTS, isCommuteAlarm, alarmHour, alarmMinute, targetAlarmTime, excludeHolidays, silent)
+            autoAlarmNotifier.handleAutoAlarmLightweight(autoAlarmBusNo, autoAlarmStationName, remainingMinutes, currentStationText, routeIdText, stationIdText, useTTS, isCommuteAlarm, alarmHour, alarmMinute, targetAlarmTime, excludeHolidays, silent, vibrate)
         }
         ServiceCommand.StopAutoAlarm -> {
             Log.i(TAG, "🛑 ACTION_STOP_AUTO_ALARM received")
@@ -694,7 +695,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         fun getService(): BusAlertService = this@BusAlertService
     }
 
-    internal fun startTracking(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, exactAlarmTriggerTime: Long? = null, silent: Boolean = false) {
+    internal fun startTracking(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, exactAlarmTriggerTime: Long? = null, silent: Boolean = false, vibrate: Boolean = false) {
         serviceScope.launch {
             try {
                 Log.d(TAG, "🚀 startTracking 코루틴 시작: $busNo ($routeId), stationId=$stationId, isAutoAlarm=$isAutoAlarm")
@@ -703,7 +704,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                     realStationId = busApiService.getStationIdFromBsId(stationId) ?: stationId
                     Log.d(TAG, "stationId 변환: $stationId → $realStationId")
                 }
-                startTrackingInternal(routeId, realStationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent)
+                startTrackingInternal(routeId, realStationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent, vibrate)
                 exactAlarmTriggerTime?.let { activeTrackings[routeId]?.exactAlarmTriggerTime = it }
             } catch (e: Exception) {
                 Log.e(TAG, "❌ startTracking 코루틴 오류: $busNo ($routeId): ${e.message}", e)
@@ -711,8 +712,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         }
     }
 
-    private suspend fun startTrackingInternal(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, silent: Boolean = false) {
-        trackingManager.startTrackingInternal(routeId, stationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent)
+    private suspend fun startTrackingInternal(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, silent: Boolean = false, vibrate: Boolean = false) {
+        trackingManager.startTrackingInternal(routeId, stationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent, vibrate)
         // 백업 타이머 시작 - 메인 업데이트 실패 대비
         startBackupUpdateTimer()
     }

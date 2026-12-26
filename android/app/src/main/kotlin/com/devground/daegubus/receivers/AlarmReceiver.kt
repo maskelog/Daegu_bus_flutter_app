@@ -54,6 +54,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
             val silent = intent.getBooleanExtra("silent", false)
+            val vibrate = intent.getBooleanExtra("vibrate", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val gateExcludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -84,6 +85,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("currentStation", "")
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", gateExcludeHolidays)
@@ -150,6 +152,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
             val silent = intent.getBooleanExtra("silent", false)
+            val vibrate = intent.getBooleanExtra("vibrate", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val excludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -199,6 +202,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("stationId", stationId)
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", excludeHolidays)

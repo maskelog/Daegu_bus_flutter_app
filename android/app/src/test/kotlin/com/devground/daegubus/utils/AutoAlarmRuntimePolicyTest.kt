@@ -19,6 +19,23 @@ class AutoAlarmRuntimePolicyTest {
     }
 
     @Test
+    fun arrivalVibratesOncePerBus() {
+        fun count(vararg etas: String): Int {
+            var done = false
+            var vibrations = 0
+            for (eta in etas) {
+                val now = AutoAlarmRuntimePolicy.arrivalVibrated(done, "0", eta)
+                if (now && !done) vibrations++
+                done = now
+            }
+            return vibrations
+        }
+        assertTrue(count("7분", "5분", "4분") == 0)
+        assertTrue(count("5분", "3분", "4분", "3분", "곧 도착", "정보 없음", "곧 도착") == 1)
+        assertTrue(count("곧 도착", "5분", "4분", "3분") == 2)
+    }
+
+    @Test
     fun startSoundPlaysOnlyForVoiceOffAndNeverWhenSilent() {
         fun plays(tts: Boolean, silent: Boolean, commute: Boolean, headset: Boolean) =
             AutoAlarmRuntimePolicy.shouldPlayStartSound(tts, silent, commute, headset)

@@ -14,6 +14,16 @@ object AutoAlarmRuntimePolicy {
         return minutes != null && minutes in 0..3
     }
 
+    /**
+     * 이번 버스의 도착 임박 진동을 마친 상태인지 계산한다. false에서 true로 바뀔 때만 진동한다.
+     * 3분과 4분 사이를 오가는 값에 반복 진동하지 않도록, 5분 이상이어야 다음 버스로 본다.
+     */
+    fun arrivalVibrated(already: Boolean, remainingStops: String, estimatedTime: String): Boolean {
+        if (isArrivalImminent(remainingStops, estimatedTime)) return true
+        val minutes = etaMinutes.matchEntire(estimatedTime.trim())?.groupValues?.get(1)?.toIntOrNull()
+        return already && (minutes == null || minutes < 5)
+    }
+
     /** 음성을 끈 알람만 시작 알람음을 낸다. 퇴근 알람은 이어폰이 있을 때만, 무음은 절대 내지 않는다. */
     fun shouldPlayStartSound(
         useTTS: Boolean,

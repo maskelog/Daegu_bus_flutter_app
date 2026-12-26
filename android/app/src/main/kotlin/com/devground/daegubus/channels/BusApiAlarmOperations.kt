@@ -140,6 +140,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
         val stationId = call.argument<String>("stationId") ?: ""
         val useTTS = call.argument<Boolean>("useTTS") ?: true
         val silent = call.argument<Boolean>("silent") ?: false
+        val vibrate = call.argument<Boolean>("vibrate") ?: false
         val isCommuteAlarm = call.argument<Boolean>("isCommuteAlarm") ?: false
         val alarmHour = call.argument<Int>("alarmHour") ?: -1
         val alarmMinute = call.argument<Int>("alarmMinute") ?: -1
@@ -161,6 +162,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 putExtra("currentStation", "")
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alarmHour", alarmHour)
                 putExtra("alarmMinute", alarmMinute)
@@ -225,6 +227,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
         val stationId = call.argument<String>("stationId") ?: ""
         val useTTS = call.argument<Boolean>("useTTS") ?: true
         val silent = call.argument<Boolean>("silent") ?: false
+        val vibrate = call.argument<Boolean>("vibrate") ?: false
         val isCommuteAlarm = call.argument<Boolean>("isCommuteAlarm") ?: false
         val alertOnArrivalOnly = call.argument<Boolean>("alertOnArrivalOnly") ?: false
         val hour = call.argument<Int>("hour") ?: 0
@@ -271,6 +274,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 putExtra("stationId", stationId)
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("hour", hour)
                 putExtra("minute", minute)
                 putExtra("repeatDays", repeatDays)
@@ -310,6 +314,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 put("stationId", stationId)
                 put("useTTS", useTTS)
                 put("silent", silent)
+                put("vibrate", vibrate)
                 put("isCommuteAlarm", isCommuteAlarm)
                 put("alertOnArrivalOnly", alertOnArrivalOnly)
                 put("excludeHolidays", excludeHolidays)
