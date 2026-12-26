@@ -55,6 +55,9 @@
   `scheduleNativeAlarm`이 기록, `cancelNativeAutoAlarm`이 제거, BootReceiver가 읽음).
   FlutterSharedPreferences의 StringList는 플러그인이 인코딩된 String으로 저장하므로
   Kotlin `getStringSet`으로 읽을 수 없다 — 옛 방식은 재부팅 재등록이 아예 동작하지 않았다.
+- **추적 서비스의 포그라운드 유형은 `specialUse`만 쓴다.** Android 15+는 부팅(BOOT_COMPLETED)에서 이어진
+  `dataSync` 시작을 막는다. 재등록된 알람이 `BusAlertService`를 시작하므로 `dataSync`를 다시 넣지 말 것.
+  `BusAlertService`와 `StationTrackingService`는 `utils/TrackingForeground.kt`의 `startTrackingForeground()`로만 올린다.
 - **공휴일 제외는 네이티브 경로에도 적용**: Flutter가 `excluded_dates` prefs 키(JSON,
   "yyyy-MM-dd")로 2개월치 제외 날짜를 내려두고, `excludeHolidays` 플래그가 인텐트
   extras로 왕복한다. `AutoAlarmScheduleCalculator.findNextTargetTime`이 해당 날짜를

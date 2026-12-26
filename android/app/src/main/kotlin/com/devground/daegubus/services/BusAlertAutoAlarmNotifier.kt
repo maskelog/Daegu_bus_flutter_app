@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import android.widget.RemoteViews
@@ -18,6 +17,7 @@ import com.devground.daegubus.MainActivity
 import com.devground.daegubus.R
 import com.devground.daegubus.models.BusInfo
 import com.devground.daegubus.utils.NotificationHandler
+import com.devground.daegubus.utils.startTrackingForeground
 import com.devground.daegubus.utils.AutoAlarmRuntimePolicy
 import com.devground.daegubus.utils.StationIdPolicy
 import kotlinx.coroutines.Dispatchers
@@ -175,21 +175,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
 
             if (!service.isInForeground) {
                 try {
-                    if (Build.VERSION.SDK_INT >= 36) {
-                        service.startForeground(
-                            BusAlertService.ONGOING_NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                        )
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        service.startForeground(
-                            BusAlertService.ONGOING_NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                        )
-                    } else {
-                        service.startForeground(BusAlertService.ONGOING_NOTIFICATION_ID, notification)
-                    }
+                    service.startTrackingForeground(BusAlertService.ONGOING_NOTIFICATION_ID, notification)
                     service.isInForeground = true
                     Log.d(TAG, "✅ 자동알람: 포그라운드 서비스 시작")
                 } catch (e: Exception) {
@@ -652,13 +638,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
             if (!service.isInForeground) {
                 try {
                     val placeholder = service.notificationHandler.buildOngoingNotification(mapOf())
-                    if (Build.VERSION.SDK_INT >= 36) {
-                        service.startForeground(BusAlertService.ONGOING_NOTIFICATION_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        service.startForeground(BusAlertService.ONGOING_NOTIFICATION_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    } else {
-                        service.startForeground(BusAlertService.ONGOING_NOTIFICATION_ID, placeholder)
-                    }
+                    service.startTrackingForeground(BusAlertService.ONGOING_NOTIFICATION_ID, placeholder)
                     service.isInForeground = true
                     Log.d("BusAlertService", "🔔 자동알람: 포그라운드 서비스 시작")
                 } catch (e: Exception) {
