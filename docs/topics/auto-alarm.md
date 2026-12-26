@@ -88,6 +88,8 @@
 - `customExcludeDates`는 공휴일 리스트에 결합되어 동일하게 스킵 처리됨 (설정 화면에서 캘린더 피커로 관리)
 - 출근 알람(`isCommuteAlarm == true`): TTS 스피커 강제. 퇴근 알람: 이어폰 전용 —
   상세는 [tts-audio.md](tts-audio.md)
+- 음성 알림을 끄면(`useTTS=false`) 무음이 아니라 추적 시작 시 알람음을 최대 60초 반복 재생한다
+  (퇴근 알람은 이어폰 연결 시에만). 편집 화면에는 이 안내가 없다.
 - 알람 저장은 SharedPreferences 기반, 수동 중지 플래그 별도 관리
 - 저장된 알람의 `isActive=false`는 모든 복원·새로고침 경로에서 예약 차단 조건이다.
   `AlarmService.loadAutoAlarms()`는 비활성 알람을 활성 목록이나 스케줄러에 넣지 않고,
