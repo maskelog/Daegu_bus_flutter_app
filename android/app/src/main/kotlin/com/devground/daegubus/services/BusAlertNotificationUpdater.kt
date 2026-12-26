@@ -3,8 +3,6 @@ package com.devground.daegubus.services
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -12,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import com.devground.daegubus.R
 import com.devground.daegubus.models.BusInfo
 import com.devground.daegubus.utils.NotificationHandler
+import com.devground.daegubus.utils.startTrackingForeground
 import com.devground.daegubus.utils.StationIdPolicy
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -40,21 +39,7 @@ class BusAlertNotificationUpdater(
 
         if (!isInForeground) {
             try {
-                if (Build.VERSION.SDK_INT >= 36) {
-                    service.startForeground(
-                        notificationId,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    )
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    service.startForeground(
-                        notificationId,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
-                } else {
-                    service.startForeground(notificationId, notification)
-                }
+                service.startTrackingForeground(notificationId, notification)
                 setInForeground(true)
                 Log.d(TAG, "✅ 포그라운드 서비스 시작됨: ID=$notificationId")
             } catch (e: Exception) {

@@ -18,6 +18,7 @@ import org.json.JSONObject
 import kotlin.math.min
 import com.devground.daegubus.MainActivity
 import com.devground.daegubus.R
+import com.devground.daegubus.utils.startTrackingForeground
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -329,7 +330,7 @@ class StationTrackingService : Service() {
                 .setShowWhen(true)
 
             // 권한이 꺼져도 서비스 승격에는 알림 객체가 필요하다. 별도 notify는 필요 없다.
-            startForeground(STATION_TRACKING_NOTIFICATION_ID, builder.build())
+            startTrackingForeground(STATION_TRACKING_NOTIFICATION_ID, builder.build())
             Log.d(TAG, "정류장 추적 알림 표시/업데이트 완료 (Foreground): $stationName")
             return true
         } catch (e: Exception) {

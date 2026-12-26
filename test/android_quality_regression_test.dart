@@ -34,12 +34,30 @@ void main() {
     expect(stopBody, contains('trackingJob?.cancel()'));
     expect(
       source,
-      contains('startForeground(STATION_TRACKING_NOTIFICATION_ID'),
+      contains('startTrackingForeground(STATION_TRACKING_NOTIFICATION_ID'),
     );
     expect(source, isNot(contains('.notify(STATION_TRACKING_NOTIFICATION_ID')));
     expect(_occurrences(source, 'serviceScope.launch'), 1);
     expect(source, contains('catch (e: CancellationException)'));
     expect(_occurrences(source, 'currentCoroutineContext().ensureActive()'), 2);
+  });
+
+  test('재부팅 뒤 자동 알람이 막히지 않도록 dataSync 포그라운드 유형을 쓰지 않는다', () {
+    final manifest = _readAndroidSource('AndroidManifest.xml');
+    expect(manifest, isNot(contains('dataSync')));
+    expect(manifest, isNot(contains('FOREGROUND_SERVICE_DATA_SYNC')));
+
+    final kotlinFiles = Directory('android/app/src/main/kotlin')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.kt'));
+    for (final file in kotlinFiles) {
+      expect(
+        file.readAsStringSync(),
+        isNot(contains('FOREGROUND_SERVICE_TYPE_DATA_SYNC')),
+        reason: file.path,
+      );
+    }
   });
 
   test('도착 및 추적 오류 알림은 권한 예외가 발생해도 추적을 중단하지 않는다', () {

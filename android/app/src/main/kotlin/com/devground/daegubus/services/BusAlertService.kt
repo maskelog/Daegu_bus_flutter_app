@@ -9,7 +9,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -37,6 +36,7 @@ import com.devground.daegubus.BusNotificationIds
 import com.devground.daegubus.BusOutputMode
 import com.devground.daegubus.models.BusInfo
 import com.devground.daegubus.utils.NotificationHandler
+import com.devground.daegubus.utils.startTrackingForeground
 import com.devground.daegubus.utils.AutoAlarmRuntimePolicy
 import com.devground.daegubus.utils.StationIdPolicy
 import com.devground.daegubus.MainActivity
@@ -427,13 +427,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             if (!isInForeground) {
                 try {
                     val placeholder = notificationHandler.buildOngoingNotification(mapOf())
-                    if (Build.VERSION.SDK_INT >= 36) {
-                        startForeground(ONGOING_NOTIFICATION_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(ONGOING_NOTIFICATION_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    } else {
-                        startForeground(ONGOING_NOTIFICATION_ID, placeholder)
-                    }
+                    startTrackingForeground(ONGOING_NOTIFICATION_ID, placeholder)
                     isInForeground = true
                     Log.d(TAG, "🔔 일반 알람: 포그라운드 서비스 즉시 시작")
                 } catch (e: Exception) {
@@ -525,21 +519,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                 try {
                     if (!isInForeground) {
                         val notification = notificationHandler.buildOngoingNotification(mapOf())
-                        if (Build.VERSION.SDK_INT >= 36) {
-                            startForeground(
-                                ONGOING_NOTIFICATION_ID,
-                                notification,
-                                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                            )
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            startForeground(
-                                ONGOING_NOTIFICATION_ID,
-                                notification,
-                                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                            )
-                        } else {
-                            startForeground(ONGOING_NOTIFICATION_ID, notification)
-                        }
+                        startTrackingForeground(ONGOING_NOTIFICATION_ID, notification)
                         isInForeground = true
                         Log.d(TAG, "🔔 자동알람: 포그라운드 서비스 시작")
                     }
