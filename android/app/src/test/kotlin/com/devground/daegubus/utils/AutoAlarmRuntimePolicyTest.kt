@@ -19,6 +19,19 @@ class AutoAlarmRuntimePolicyTest {
     }
 
     @Test
+    fun startSoundPlaysOnlyForVoiceOffAndNeverWhenSilent() {
+        fun plays(tts: Boolean, silent: Boolean, commute: Boolean, headset: Boolean) =
+            AutoAlarmRuntimePolicy.shouldPlayStartSound(tts, silent, commute, headset)
+        assertTrue(plays(tts = false, silent = false, commute = true, headset = false))
+        assertTrue(plays(tts = false, silent = false, commute = false, headset = true))
+        assertFalse(plays(tts = false, silent = false, commute = false, headset = false))
+        assertFalse(plays(tts = true, silent = false, commute = true, headset = false))
+        for (tts in listOf(true, false)) for (commute in listOf(true, false)) {
+            assertFalse(plays(tts, silent = true, commute = commute, headset = true))
+        }
+    }
+
+    @Test
     fun scheduledDayWinsOverFiveMinuteEarlyTriggerDay() {
         val target = Calendar.getInstance().apply {
             clear()

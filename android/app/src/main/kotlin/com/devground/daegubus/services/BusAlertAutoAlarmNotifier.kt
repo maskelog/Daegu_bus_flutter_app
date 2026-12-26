@@ -592,7 +592,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
     // handleAutoAlarmLightweight/stopAutoAlarmLightweight/updateAutoAlarmBusInfo는
     // BusAlertService에서 이관 (2026-07-25). Log 태그는 원래 동작 그대로
     // "BusAlertService"를 유지한다 (이 클래스 자체 TAG와 다름).
-    fun handleAutoAlarmLightweight(busNo: String, stationName: String, remainingMinutes: Int, currentStation: String, routeId: String, stationId: String, useTTS: Boolean = true, isCommuteAlarm: Boolean = false, alarmHour: Int = -1, alarmMinute: Int = -1, targetAlarmTime: Long = 0L, excludeHolidays: Boolean = false) {
+    fun handleAutoAlarmLightweight(busNo: String, stationName: String, remainingMinutes: Int, currentStation: String, routeId: String, stationId: String, useTTS: Boolean = true, isCommuteAlarm: Boolean = false, alarmHour: Int = -1, alarmMinute: Int = -1, targetAlarmTime: Long = 0L, excludeHolidays: Boolean = false, silent: Boolean = false) {
         try {
             Log.d("BusAlertService", "🔔 자동알람 경량화 모드 처리: $busNo 번, $stationName, routeId=$routeId, stationId=$stationId, TTS=$useTTS")
 
@@ -662,13 +662,17 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
             }
 
             // 🔊 TTS 미사용 시 알람 사운드 재생 (퇴근 알람은 이어폰 연결 시에만)
-            if (!useTTS) {
-                val isReturnAlarmStart = !isCommuteAlarm
-                if (!isReturnAlarmStart || service.ttsController.isHeadsetConnected()) {
-                    service.alarmSoundPlayer.play()
-                } else {
-                    Log.d("BusAlertService", "📵 퇴근 알람: 이어폰 미연결 → 알람 사운드 재생 안함")
-                }
+            // 무음 알람은 알림만 표시한다
+            if (AutoAlarmRuntimePolicy.shouldPlayStartSound(
+                    useTTS,
+                    silent,
+                    isCommuteAlarm,
+                    service.ttsController.isHeadsetConnected(),
+                )
+            ) {
+                service.alarmSoundPlayer.play()
+            } else {
+                Log.d("BusAlertService", "📵 알람 사운드 재생 안함: TTS=$useTTS, 무음=$silent, 출근=$isCommuteAlarm")
             }
 
             // 📌 핵심: 실시간 추적 시작 → 첫 API 응답 시 실제 도착 정보로 TTS 발화
@@ -676,7 +680,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
             if (routeId.isNotBlank() && StationIdPolicy.isValid(stationId)) {
                 Log.d("BusAlertService", "🔔 자동알람: 실시간 추적 시작 ($routeId, $stationId)")
                 service.addMonitoredRoute(routeId, stationId, stationName)
-                service.startTracking(routeId, stationId, stationName, busNo, isAutoAlarm = true, isCommuteAlarm = isCommuteAlarm, exactAlarmTriggerTime = computedTriggerTime)
+                service.startTracking(routeId, stationId, stationName, busNo, isAutoAlarm = true, isCommuteAlarm = isCommuteAlarm, exactAlarmTriggerTime = computedTriggerTime, silent = silent)
             } else if (routeId.isNotBlank()) {
                 service.serviceScope.launch {
                     val fixedStationId =
@@ -692,6 +696,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
                             isAutoAlarm = true,
                             isCommuteAlarm = isCommuteAlarm,
                             exactAlarmTriggerTime = computedTriggerTime,
+                            silent = silent,
                         )
                     } else {
                         Log.e("BusAlertService", "❌ 자동알람 stationId 보정 실패: routeId=$routeId, stationId=$stationId")

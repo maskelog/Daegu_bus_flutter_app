@@ -53,6 +53,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val routeId = intent.getStringExtra("routeId") ?: return
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
+            val silent = intent.getBooleanExtra("silent", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val gateExcludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -82,6 +83,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("remainingMinutes", -1)
                 putExtra("currentStation", "")
                 putExtra("useTTS", useTTS)
+                putExtra("silent", silent)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", gateExcludeHolidays)
@@ -147,6 +149,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val routeId = intent.getStringExtra("routeId") ?: return
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
+            val silent = intent.getBooleanExtra("silent", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val excludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -195,6 +198,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("routeId", routeId)
                 putExtra("stationId", stationId)
                 putExtra("useTTS", useTTS)
+                putExtra("silent", silent)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", excludeHolidays)

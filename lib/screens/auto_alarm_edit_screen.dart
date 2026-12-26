@@ -5,6 +5,9 @@ import '../models/auto_alarm.dart';
 import '../models/bus_stop.dart';
 import '../models/favorite_bus.dart';
 
+/// 자동 알람이 울리는 방식
+enum _AlarmSoundMode { voice, sound, silent }
+
 class AutoAlarmEditScreen extends StatefulWidget {
   final AutoAlarm? autoAlarm;
   final BusStop? selectedStation;
@@ -33,7 +36,7 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
   List<int> _repeatDays = [];
   bool _excludeWeekends = false;
   bool _excludeHolidays = false;
-  bool _useTTS = true;
+  _AlarmSoundMode _soundMode = _AlarmSoundMode.voice;
   bool _isCommuteAlarm = true;
 
   BusStop? _selectedStation;
@@ -59,7 +62,11 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
       _repeatDays = List.from(alarm.repeatDays);
       _excludeWeekends = alarm.excludeWeekends;
       _excludeHolidays = alarm.excludeHolidays;
-      _useTTS = alarm.useTTS;
+      _soundMode = alarm.silent
+          ? _AlarmSoundMode.silent
+          : alarm.useTTS
+              ? _AlarmSoundMode.voice
+              : _AlarmSoundMode.sound;
       _isCommuteAlarm = alarm.isCommuteAlarm;
       _selectedStation = BusStop(
         id: alarm.stationId,
@@ -176,7 +183,8 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
       repeatDays: _repeatDays,
       excludeWeekends: _excludeWeekends,
       excludeHolidays: _excludeHolidays,
-      useTTS: _useTTS,
+      useTTS: _soundMode == _AlarmSoundMode.voice,
+      silent: _soundMode == _AlarmSoundMode.silent,
       isCommuteAlarm: _isCommuteAlarm,
       isActive: widget.autoAlarm?.isActive ?? true,
     );
@@ -258,7 +266,11 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
             _buildAlarmTypeSelector(colorScheme),
             const SizedBox(height: 28),
 
-            // 6) 노선 선택 (검색 진입 시만)
+            // 6) 알림 소리 선택 (음성/알람음/무음)
+            _buildSoundModeSelector(colorScheme),
+            const SizedBox(height: 28),
+
+            // 7) 노선 선택 (검색 진입 시만)
             if (!_isFromFavorite && widget.autoAlarm == null)
               _buildRouteSelector(theme, colorScheme),
 
@@ -360,8 +372,62 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         const SizedBox(height: 4),
         Text(
           _isCommuteAlarm
-              ? '이어폰 연결 여부와 관계없이 스피커로 알림'
-              : '이어폰 연결 시 TTS 알림, 미연결 시 진동',
+              ? '소리는 이어폰 연결 여부와 관계없이 스피커로 나와요'
+              : '소리는 이어폰을 연결했을 때만 나와요',
+          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
+  String get _soundModeHint {
+    switch (_soundMode) {
+      case _AlarmSoundMode.voice:
+        return '버스 도착 정보를 음성으로 안내해요';
+      case _AlarmSoundMode.sound:
+        return '추적을 시작할 때 알람음이 최대 60초 울려요';
+      case _AlarmSoundMode.silent:
+        return '소리와 진동 없이 알림만 표시해요';
+    }
+  }
+
+  Widget _buildSoundModeSelector(ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '알림 소리',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<_AlarmSoundMode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: _AlarmSoundMode.voice,
+              label: Text('음성 안내'),
+            ),
+            ButtonSegment(
+              value: _AlarmSoundMode.sound,
+              label: Text('알람음'),
+            ),
+            ButtonSegment(
+              value: _AlarmSoundMode.silent,
+              label: Text('무음'),
+            ),
+          ],
+          selected: {_soundMode},
+          onSelectionChanged: (selected) {
+            setState(() => _soundMode = selected.first);
+          },
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _soundModeHint,
           style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
         ),
       ],
@@ -558,7 +624,7 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
     );
   }
 
-  /// 추가 설정 카드 — 공휴일 제외 + 음성 알림
+  /// 추가 설정 카드 — 공휴일 제외
   Widget _buildSettingsCard(ThemeData theme, ColorScheme colorScheme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -597,44 +663,6 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
                 ),
                 value: _excludeHolidays,
                 onChanged: (value) => setState(() => _excludeHolidays = value),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              Divider(
-                height: 1,
-                indent: 56,
-                color: colorScheme.outlineVariant.withAlpha(128),
-              ),
-              // 음성 알림
-              SwitchListTile(
-                secondary: Icon(
-                  Icons.volume_up_rounded,
-                  color: _useTTS
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                  size: 22,
-                ),
-                title: Text(
-                  '음성 알림',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                subtitle: _useTTS
-                    ? Text(
-                        '버스 도착 정보를 음성으로 안내',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    : null,
-                value: _useTTS,
-                onChanged: (value) => setState(() => _useTTS = value),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
