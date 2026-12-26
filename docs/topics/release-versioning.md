@@ -1,7 +1,7 @@
 # 릴리스 버전 관리
 
 > 이 문서는 **현재 상태**를 서술한다. 변경 이력은 [devlog.md](../devlog.md)를 참조한다.
-> 마지막 갱신: 2026-12-24
+> 마지막 갱신: 2026-12-26
 
 ## 현재 버전
 
@@ -78,6 +78,8 @@ AAB는 아직 만들지 않았다. `dataSync` 권한이 없어지므로 업로�
 
 상태가 바뀌면 [devlog.md](../devlog.md)에 날짜·대상 `versionCode`·Console 결과를
 append하고, 이 절을 현재 상태로 갱신한다.
+
+스토어 이미지와 한국어 설명문은 [`distribution/play_store/`](../../distribution/play_store/README.md)에 있다(78 화면 기준. 이미지는 2026-12-26 검토 제출, 설명문은 Console 미반영).
 
 ## 규칙
 
