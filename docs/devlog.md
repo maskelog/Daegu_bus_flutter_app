@@ -3659,3 +3659,14 @@ S9+에서 +72를 검증하다 찾은 기존 버그다. main·+68에도 같은 �
   - 기존 버스 즐겨찾기 유지, 상세 창, 지도 정류장 핀, 하차 알람 시작·끄기 정상. 304 초정밀 "목록 6대 · 지도 8대", 지도 9/10대.
   - 앱을 나갔다 오면 초정밀이 꺼지고(설계대로) 스위치로 다시 켜진다. 이 앱의 크래시·ANR 기록은 0건.
   - 확인하지 않은 것: 실제 승차 중 하차 알람 울림, S25 밝은 테마.
+
+## 2026-12-26: 부팅 직후 제한된 포그라운드 서비스 유형 제거 (1.0.4+79)
+
+- Play Console 프로덕션 78의 "확인 필요 문제 1개": BOOT_COMPLETED 수신자가 제한된 포그라운드 서비스 유형을 시작한다는 경고.
+  지목 위치는 `StationTrackingService`, `BusAlertService.onStartCommand`, 난독화된 `y2.i.b`(매핑이 없어 확인하지 못함).
+- 원인: `BootReceiver`가 다시 예약한 자동 알람이 곧바로 울리면 `AlarmReceiver`가 `BusAlertService`를 시작한다.
+  이 서비스는 API 29~35에서 `dataSync`를 썼다. Android 15는 부팅에서 이어진 `dataSync` 시작을 막는다.
+- 수정: 두 추적 서비스를 `specialUse`로 통일하고 `dataSync` 선언·권한을 없앴다. 시작 코드는 `startTrackingForeground()` 하나로 모았다.
+- 검증: 디버그 빌드, Kotlin 단위 테스트, `flutter analyze`, Flutter 테스트 199개 통과. 병합 매니페스트에 `dataSync` 없음.
+  API 36 에뮬레이터를 재부팅해 5분 안에 울릴 알람이 `types=0x40000000`(specialUse)으로 시작되는 것을 확인했다.
+- 확인하지 않은 것: Android 15(API 35)와 13 이하 기기, Play Console 경고 해소(새 번들을 올려야 다시 검사됨).
