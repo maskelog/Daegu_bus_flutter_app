@@ -858,13 +858,13 @@ class _AlarmScreenState extends State<AlarmScreen> {
                                                              Row(
                                                                children: [
                                                                  Icon(
-                                                                   alarm.isCommuteAlarm ? Icons.volume_up_rounded : Icons.headphones_rounded,
+                                                                   alarm.silent ? Icons.notifications_off_rounded : alarm.isCommuteAlarm ? Icons.volume_up_rounded : Icons.headphones_rounded,
                                                                    size: 14,
                                                                    color: alarm.isCommuteAlarm ? colorScheme.primary : colorScheme.tertiary,
                                                                  ),
                                                                  const SizedBox(width: 4),
                                                                  Text(
-                                                                   alarm.isCommuteAlarm ? '출근 (스피커)' : '퇴근 (이어폰)',
+                                                                   alarm.silent ? (alarm.isCommuteAlarm ? '출근 (무음)' : '퇴근 (무음)') : (alarm.isCommuteAlarm ? '출근 (스피커)' : '퇴근 (이어폰)'),
                                                                    style: TextStyle(
                                                                      fontSize: 12,
                                                                      fontWeight: FontWeight.w500,

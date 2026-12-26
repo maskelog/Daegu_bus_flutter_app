@@ -139,6 +139,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
         val routeId = call.argument<String>("routeId") ?: ""
         val stationId = call.argument<String>("stationId") ?: ""
         val useTTS = call.argument<Boolean>("useTTS") ?: true
+        val silent = call.argument<Boolean>("silent") ?: false
         val isCommuteAlarm = call.argument<Boolean>("isCommuteAlarm") ?: false
         val alarmHour = call.argument<Int>("alarmHour") ?: -1
         val alarmMinute = call.argument<Int>("alarmMinute") ?: -1
@@ -159,6 +160,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 putExtra("remainingMinutes", -1)
                 putExtra("currentStation", "")
                 putExtra("useTTS", useTTS)
+                putExtra("silent", silent)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alarmHour", alarmHour)
                 putExtra("alarmMinute", alarmMinute)
@@ -222,6 +224,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
         val routeId = call.argument<String>("routeId") ?: ""
         val stationId = call.argument<String>("stationId") ?: ""
         val useTTS = call.argument<Boolean>("useTTS") ?: true
+        val silent = call.argument<Boolean>("silent") ?: false
         val isCommuteAlarm = call.argument<Boolean>("isCommuteAlarm") ?: false
         val alertOnArrivalOnly = call.argument<Boolean>("alertOnArrivalOnly") ?: false
         val hour = call.argument<Int>("hour") ?: 0
@@ -267,6 +270,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 putExtra("routeId", routeId)
                 putExtra("stationId", stationId)
                 putExtra("useTTS", useTTS)
+                putExtra("silent", silent)
                 putExtra("hour", hour)
                 putExtra("minute", minute)
                 putExtra("repeatDays", repeatDays)
@@ -305,6 +309,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
                 put("routeId", routeId)
                 put("stationId", stationId)
                 put("useTTS", useTTS)
+                put("silent", silent)
                 put("isCommuteAlarm", isCommuteAlarm)
                 put("alertOnArrivalOnly", alertOnArrivalOnly)
                 put("excludeHolidays", excludeHolidays)

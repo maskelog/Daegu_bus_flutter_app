@@ -14,6 +14,14 @@ object AutoAlarmRuntimePolicy {
         return minutes != null && minutes in 0..3
     }
 
+    /** 음성을 끈 알람만 시작 알람음을 낸다. 퇴근 알람은 이어폰이 있을 때만, 무음은 절대 내지 않는다. */
+    fun shouldPlayStartSound(
+        useTTS: Boolean,
+        silent: Boolean,
+        isCommuteAlarm: Boolean,
+        isHeadsetConnected: Boolean,
+    ): Boolean = !silent && !useTTS && (isCommuteAlarm || isHeadsetConnected)
+
     fun isPendingOrActive(
         routeId: String,
         pendingRouteIds: Set<String>,

@@ -51,6 +51,8 @@ void main() {
       repeatDays: [1, 2, 3, 4, 5],
       excludeHolidays: true,
       excludeWeekends: true,
+      useTTS: false,
+      silent: true,
     );
     expect(await repository.upsertAutoAlarm(initial), isTrue);
     expect(
@@ -88,6 +90,7 @@ void main() {
     expect(restored.excludeHolidays, isTrue);
     expect(restored.excludeWeekends, isTrue);
     expect(restored.stationId, '7011004000');
+    expect(restored.silent, isTrue, reason: '재저장 뒤에도 무음이 풀리면 안 된다');
   });
 
   test('saveAutoAlarms preserves inactive alarms stored in prefs', () async {

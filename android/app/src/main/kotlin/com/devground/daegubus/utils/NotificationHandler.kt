@@ -183,7 +183,8 @@ class NotificationHandler(private val context: Context) {
                 if (prevMinutes != null && currentMinutes >= 0 && prevMinutes >= 0 && currentMinutes != prevMinutes) {
                     // 자동알람은 설정 시각 5분 전부터 사전 추적하므로, ETA 변경만으로
                     // 진동하면 설정 시각 전에 진동이 울린다 — 도착 임박일 때만 진동
-                    if (!info.isAutoAlarm || isArrivalImminent(busInfo)) {
+                    // 무음 알람은 진동도 하지 않는다
+                    if (!info.silent && (!info.isAutoAlarm || isArrivalImminent(busInfo))) {
                         shouldVibrateOnChange = true
                     }
                 }

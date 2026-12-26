@@ -96,6 +96,7 @@ class BusAlertTrackingManager(
         isAutoAlarm: Boolean = false,
         alarmId: Int? = null,
         isCommuteAlarm: Boolean = false,
+        silent: Boolean = false,
     ) {
         if (monitoringJobs.containsKey(routeId)) {
             Log.d(TAG, "Tracking already active for route $routeId")
@@ -105,6 +106,8 @@ class BusAlertTrackingManager(
                 existingInfo.stationName = stationName
                 existingInfo.stationId = stationId
                 existingInfo.alarmId = alarmId
+                // 무음 알람 추적 중 사용자가 직접 승차 알람을 켜면 소리를 되살린다
+                existingInfo.silent = silent
                 Log.d(TAG, "✅ 기존 추적 정보 업데이트: $routeId, $busNo, $stationName")
                 updateBusInfo(routeId, stationId, stationName)
             }
@@ -129,6 +132,7 @@ class BusAlertTrackingManager(
             isAutoAlarm = isAutoAlarm,
             alarmId = alarmId,
             isCommuteAlarm = isCommuteAlarm,
+            silent = silent,
             routeTCd = routeTCd,
         )
         activeTrackings[routeId] = trackingInfo

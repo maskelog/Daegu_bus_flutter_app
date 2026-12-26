@@ -181,7 +181,7 @@ internal class BusAlertArrivalMonitor(
                 return
             }
 
-            if (useTextToSpeechProvider()) {
+            if (!trackingInfo.silent && useTextToSpeechProvider()) {
                 val ttsMessage = "다음 버스, 약 ${newMinutes}분 후 도착"
                 val isReturnAlarm = trackingInfo.isAutoAlarm && !trackingInfo.isCommuteAlarm
                 ttsController.speakTts(ttsMessage, earphoneOnly = isReturnAlarm, forceSpeaker = trackingInfo.isCommuteAlarm)
@@ -244,9 +244,9 @@ internal class BusAlertArrivalMonitor(
                 // 퇴근 알람: 이어폰 연결 시 이어폰으로만 TTS, 미연결 시 노티알림만
                 val isReturnAlarm = trackingInfo.isAutoAlarm && !trackingInfo.isCommuteAlarm
 
-                if (isReturnAlarm && !ttsController.isHeadsetConnected()) {
-                    // 퇴근 알람 + 이어폰 미연결: 노티알림만 (진동/TTS 없음)
-                    Log.d(TAG, "📵 퇴근 알람: 이어폰 미연결 → 노티알림만 (진동/TTS 없음)")
+                if (trackingInfo.silent || (isReturnAlarm && !ttsController.isHeadsetConnected())) {
+                    // 무음 알람 또는 퇴근 알람 + 이어폰 미연결: 노티알림만 (진동/TTS 없음)
+                    Log.d(TAG, "📵 노티알림만 (진동/TTS 없음): 무음=${trackingInfo.silent}")
                     trackingInfo.lastNotifiedMinutes = remainingMinutes
                     trackingInfo.lastTtsAnnouncedStation = busInfo.currentStation
                 } else {

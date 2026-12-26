@@ -59,6 +59,7 @@ class BootReceiver : BroadcastReceiver() {
                 val hour = obj.optInt("hour", -1).takeIf { it >= 0 } ?: continue
                 val minute = obj.optInt("minute", 0)
                 val useTTS = obj.optBoolean("useTTS", true)
+                val silent = obj.optBoolean("silent", false)
                 val isCommuteAlarm = obj.optBoolean("isCommuteAlarm", true)
                 val excludeHolidays = obj.optBoolean("excludeHolidays", false)
                 val alertOnArrivalOnly = try {
@@ -88,6 +89,7 @@ class BootReceiver : BroadcastReceiver() {
                     putExtra("routeId", routeId)
                     putExtra("stationId", stationId)
                     putExtra("useTTS", useTTS)
+                    putExtra("silent", silent)
                     putExtra("isCommuteAlarm", isCommuteAlarm)
                     putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                     putExtra("excludeHolidays", excludeHolidays)

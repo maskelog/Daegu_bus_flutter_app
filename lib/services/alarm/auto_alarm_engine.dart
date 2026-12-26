@@ -64,6 +64,7 @@ class AutoAlarmEngine {
           excludeWeekends: stored?['excludeWeekends'] == true,
           excludeHolidays: stored?['excludeHolidays'] == true,
           useTTS: alarm.useTTS,
+          silent: stored?['silent'] == true,
           isActive: true,
           isCommuteAlarm: alarm.isCommuteAlarm,
         );

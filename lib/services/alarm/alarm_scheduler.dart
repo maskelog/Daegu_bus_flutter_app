@@ -69,6 +69,7 @@ class AlarmScheduler {
         'routeId': alarm.routeId,
         'stationId': effectiveStationId,
         'useTTS': alarm.useTTS,
+        'silent': alarm.silent,
         'hour': scheduledTime.hour,
         'minute': scheduledTime.minute,
         'repeatDays': alarm.repeatDays,
