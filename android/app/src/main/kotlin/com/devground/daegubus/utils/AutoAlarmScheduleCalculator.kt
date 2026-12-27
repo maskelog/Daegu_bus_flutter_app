@@ -147,6 +147,10 @@ object AutoAlarmScheduleCalculator {
         }
     }
 
+    /** 이미 추적을 시작한 회차인지 본다. 예약 시각의 초 단위 차이는 같은 회차로 친다. */
+    fun isSameOccurrence(targetTimeMillis: Long, startedTargetTimeMillis: Long): Boolean =
+        startedTargetTimeMillis > 0L && targetTimeMillis / 60_000L == startedTargetTimeMillis / 60_000L
+
     fun shouldStartDeliveredAlarm(
         nowMillis: Long,
         scheduledTrackingTimeMillis: Long,

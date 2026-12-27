@@ -601,6 +601,8 @@ class BusAlertTrackingManager(
             }
             Log.w(TAG, "🛑 사용자 수동 중지 플래그 재확인: ${isManuallyStoppedByUserProvider()}")
 
+            com.devground.daegubus.utils.AlarmVibration.stop(service)
+
             // 1. 모니터링 타이머 중지
             stopMonitoringTimer()
             Log.d(TAG, "✅ 모니터링 타이머 중지")

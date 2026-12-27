@@ -13,6 +13,7 @@ import com.devground.daegubus.R
 import com.devground.daegubus.services.BusAlertService
 import com.devground.daegubus.utils.AutoAlarmScheduleCalculator
 import com.devground.daegubus.utils.HolidayGate
+import com.devground.daegubus.utils.StartedOccurrenceStore
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
@@ -208,6 +209,7 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
             } else {
                 Log.i(TAG, "ℹ️ 취소할 네이티브 자동알람 예약 없음: alarmId=$alarmId")
             }
+            StartedOccurrenceStore.clear(activity.applicationContext, alarmId)
             // 재부팅 재등록 저장소에서도 제거
             activity.applicationContext
                 .getSharedPreferences("auto_alarm_store", Context.MODE_PRIVATE)
@@ -249,13 +251,24 @@ internal class BusApiAlarmOperations(private val activity: MainActivity) {
             } else {
                 emptySet()
             }
-            val targetAlarmTime = requestedTargetTime.takeIf {
+            val upcomingTargetTime = requestedTargetTime.takeIf {
                 it > nowMillis && !HolidayGate.shouldSkipDate(
                     HolidayGate.scheduledDateKey(it), excludeHolidays, excludedDates,
                 )
             } ?: AutoAlarmScheduleCalculator.findNextTargetTime(
                 nowMillis, hour, minute, repeatDays, excludedDates, excludeHolidays,
             )
+            val startedTarget = StartedOccurrenceStore.startedTarget(activity.applicationContext, alarmId)
+            // 이미 추적을 시작한 회차는 다시 예약하지 않고 다음 회차로 넘긴다.
+            val targetAlarmTime = if (upcomingTargetTime != null &&
+                AutoAlarmScheduleCalculator.isSameOccurrence(upcomingTargetTime, startedTarget)
+            ) {
+                AutoAlarmScheduleCalculator.findNextTargetTimeAfterOccurrence(
+                    nowMillis, upcomingTargetTime, hour, minute, repeatDays, excludedDates, excludeHolidays,
+                )
+            } else {
+                upcomingTargetTime
+            }
 
             if (targetAlarmTime == null) {
                 result.error("SCHEDULE_ERROR", "유효한 반복 요일을 찾을 수 없습니다", null)

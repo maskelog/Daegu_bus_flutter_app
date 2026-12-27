@@ -8,6 +8,7 @@ import android.util.Log
 import com.devground.daegubus.services.BusAlertService
 import com.devground.daegubus.utils.AutoAlarmScheduleCalculator
 import com.devground.daegubus.utils.HolidayGate
+import com.devground.daegubus.utils.StartedOccurrenceStore
 
 class AlarmReceiver : BroadcastReceiver() {
     private val TAG = "AlarmReceiver"
@@ -100,6 +101,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 } else {
                     context.startService(busIntent)
                 }
+                StartedOccurrenceStore.markStarted(context, intent.getIntExtra("alarmId", 0), targetAlarmTime)
                 Log.d(TAG, "✅ BusAlertService 시작 요청 완료 (메인 스레드)")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ BusAlertService 시작 실패: ${e.javaClass.simpleName}: ${e.message}", e)
