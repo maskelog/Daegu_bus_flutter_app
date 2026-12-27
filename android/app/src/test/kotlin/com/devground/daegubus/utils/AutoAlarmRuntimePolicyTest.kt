@@ -12,6 +12,7 @@ class AutoAlarmRuntimePolicyTest {
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "12분"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "정보 없음"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "전"))
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("2", "기점출발예정"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("3", "4분"))
         assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("0", "3분"))
         assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("2", "12분"))

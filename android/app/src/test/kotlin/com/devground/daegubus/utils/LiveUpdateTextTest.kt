@@ -30,6 +30,8 @@ class LiveUpdateTextTest {
     fun departureScheduledIsNotShownAsArriving() {
         assertEquals("651번 버스 · 출발 예정", title(0, -1, "기점 출발예정"))
         assertEquals("출발예정", chip(0, -1, "출발예정"))
+        assertEquals("651번 버스 · 출발 예정", title(2, -1, "기점출발예정"))
+        assertEquals("출발예정", chip(1, -1, "기점출발예정"))
     }
 
     @Test

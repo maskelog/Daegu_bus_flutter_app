@@ -425,6 +425,7 @@ class NotificationHandler(private val context: Context) {
      * 같은 이유로 시간 조건에서 제외한다.
      */
     private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean {
+        if (AutoAlarmRuntimePolicy.isDepartureScheduled(busInfo.estimatedTime)) return false
         val stops = busInfo.remainingStops.filter { it.isDigit() }.toIntOrNull()
         val minutes = busInfo.getRemainingMinutes()
         val isTimeBasedClose = busInfo.estimatedTime == "곧 도착" ||

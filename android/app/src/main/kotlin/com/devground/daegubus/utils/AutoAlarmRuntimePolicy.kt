@@ -4,8 +4,13 @@ object AutoAlarmRuntimePolicy {
     private val stopCount = Regex("""^(\d+)\s*(?:(?:개소|정류장|정거장)(?:\s*전)?)?$""")
     private val etaMinutes = Regex("""^(?:약\s*)?(\d+)\s*분(?:\s*후)?$""")
 
+    /** 기점에서 아직 출발하지 않은 버스. 정류장이 기점과 가까우면 남은 정류장이 1~2개로 온다. */
+    fun isDepartureScheduled(estimatedTime: String?): Boolean =
+        estimatedTime?.replace(" ", "")?.contains("출발예정") == true
+
     /** Missing stop counts arrive as "0"; only real short distances qualify. */
     fun isArrivalImminent(remainingStops: String, estimatedTime: String): Boolean {
+        if (isDepartureScheduled(estimatedTime)) return false
         val stops = stopCount.matchEntire(remainingStops.trim())?.groupValues?.get(1)?.toIntOrNull()
         if (stops != null && stops in 1..2) return true
         val eta = estimatedTime.trim()

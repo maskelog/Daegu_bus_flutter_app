@@ -14,22 +14,22 @@ object LiveUpdateText {
     /** 상태칩 (최대 7자) */
     fun chip(stops: Int, minutes: Int, estimatedTime: String?, arrivalChecked: Boolean): String = when {
         isPassed(estimatedTime) -> "지나감"
+        AutoAlarmRuntimePolicy.isDepartureScheduled(estimatedTime) -> "출발예정"
         stops == 1 -> "곧도착"
         stops > 1 -> "${stops}개소전"
         minutes > 0 -> "${minutes}분후"
         minutes == 0 -> "곧도착"
-        isDepartureScheduled(estimatedTime) -> "출발예정"
         arrivalChecked -> "정보없음"
         else -> "확인 중"
     }.take(7)
 
     fun title(busNo: String, stops: Int, minutes: Int, estimatedTime: String?, arrivalChecked: Boolean): String = when {
         isPassed(estimatedTime) -> "${busNo}번 버스 지나감"
+        AutoAlarmRuntimePolicy.isDepartureScheduled(estimatedTime) -> "${busNo}번 버스 · 출발 예정"
         stops == 1 -> "${busNo}번 버스 · 곧 도착"
         stops > 1 -> "${busNo}번 버스 · ${stops}개소 전"
         minutes > 0 -> "${busNo}번 버스 · ${minutes}분 후 도착"
         minutes == 0 -> "${busNo}번 버스 · 곧 도착"
-        isDepartureScheduled(estimatedTime) -> "${busNo}번 버스 · 출발 예정"
         arrivalChecked -> "${busNo}번 버스 · 도착 정보 없음"
         else -> "${busNo}번 버스 · 도착 정보 확인 중"
     }
@@ -59,7 +59,4 @@ object LiveUpdateText {
 
     private fun isPassed(estimatedTime: String?): Boolean =
         estimatedTime != null && (estimatedTime.contains("지나") || estimatedTime.contains("종료"))
-
-    private fun isDepartureScheduled(estimatedTime: String?): Boolean =
-        estimatedTime?.replace(" ", "")?.contains("출발예정") == true
 }
