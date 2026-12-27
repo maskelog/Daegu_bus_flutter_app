@@ -53,6 +53,7 @@ void main() {
       excludeWeekends: true,
       useTTS: false,
       silent: true,
+      vibrate: true,
     );
     expect(await repository.upsertAutoAlarm(initial), isTrue);
     expect(
@@ -90,6 +91,7 @@ void main() {
     expect(restored.excludeHolidays, isTrue);
     expect(restored.excludeWeekends, isTrue);
     expect(restored.stationId, '7011004000');
+    expect(restored.vibrate, isTrue);
     expect(restored.silent, isTrue, reason: '재저장 뒤에도 무음이 풀리면 안 된다');
   });
 

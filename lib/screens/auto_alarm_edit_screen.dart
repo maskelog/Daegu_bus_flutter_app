@@ -6,7 +6,7 @@ import '../models/bus_stop.dart';
 import '../models/favorite_bus.dart';
 
 /// 자동 알람이 울리는 방식
-enum _AlarmSoundMode { voice, sound, silent }
+enum _AlarmSoundMode { voice, sound, vibrate, silent }
 
 class AutoAlarmEditScreen extends StatefulWidget {
   final AutoAlarm? autoAlarm;
@@ -62,11 +62,13 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
       _repeatDays = List.from(alarm.repeatDays);
       _excludeWeekends = alarm.excludeWeekends;
       _excludeHolidays = alarm.excludeHolidays;
-      _soundMode = alarm.silent
-          ? _AlarmSoundMode.silent
-          : alarm.useTTS
-              ? _AlarmSoundMode.voice
-              : _AlarmSoundMode.sound;
+      _soundMode = alarm.vibrate
+          ? _AlarmSoundMode.vibrate
+          : alarm.silent
+              ? _AlarmSoundMode.silent
+              : alarm.useTTS
+                  ? _AlarmSoundMode.voice
+                  : _AlarmSoundMode.sound;
       _isCommuteAlarm = alarm.isCommuteAlarm;
       _selectedStation = BusStop(
         id: alarm.stationId,
@@ -184,7 +186,10 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
       excludeWeekends: _excludeWeekends,
       excludeHolidays: _excludeHolidays,
       useTTS: _soundMode == _AlarmSoundMode.voice,
-      silent: _soundMode == _AlarmSoundMode.silent,
+      // 진동 알림도 소리는 내지 않으므로 silent를 함께 켠다
+      silent: _soundMode == _AlarmSoundMode.silent ||
+          _soundMode == _AlarmSoundMode.vibrate,
+      vibrate: _soundMode == _AlarmSoundMode.vibrate,
       isCommuteAlarm: _isCommuteAlarm,
       isActive: widget.autoAlarm?.isActive ?? true,
     );
@@ -386,6 +391,8 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         return '버스 도착 정보를 음성으로 안내해요';
       case _AlarmSoundMode.sound:
         return '추적을 시작할 때 알람음이 최대 60초 울려요';
+      case _AlarmSoundMode.vibrate:
+        return '소리 없이 추적을 시작할 때와 버스가 곧 도착할 때 진동해요';
       case _AlarmSoundMode.silent:
         return '소리와 진동 없이 알림만 표시해요';
     }
@@ -406,6 +413,9 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
         const SizedBox(height: 12),
         SegmentedButton<_AlarmSoundMode>(
           showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
           segments: const [
             ButtonSegment(
               value: _AlarmSoundMode.voice,
@@ -414,6 +424,10 @@ class _AutoAlarmEditScreenState extends State<AutoAlarmEditScreen> {
             ButtonSegment(
               value: _AlarmSoundMode.sound,
               label: Text('알람음'),
+            ),
+            ButtonSegment(
+              value: _AlarmSoundMode.vibrate,
+              label: Text('진동'),
             ),
             ButtonSegment(
               value: _AlarmSoundMode.silent,

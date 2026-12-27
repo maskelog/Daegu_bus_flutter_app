@@ -12,10 +12,35 @@ class AutoAlarmRuntimePolicyTest {
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "12분"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "정보 없음"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("0", "전"))
+        assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("2", "기점출발예정"))
         assertFalse(AutoAlarmRuntimePolicy.isArrivalImminent("3", "4분"))
         assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("0", "3분"))
         assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("2", "12분"))
         assertTrue(AutoAlarmRuntimePolicy.isArrivalImminent("0", "곧 도착"))
+    }
+
+    @Test
+    fun arrivalVibrationWaitsWhenFewStopsButFar() {
+        assertFalse(AutoAlarmRuntimePolicy.arrivalVibrated(false, "1", "13분"))
+        assertFalse(AutoAlarmRuntimePolicy.arrivalVibrated(false, "2", "기점출발예정"))
+        assertTrue(AutoAlarmRuntimePolicy.arrivalVibrated(false, "1", "4분"))
+    }
+
+    @Test
+    fun arrivalVibratesOncePerBus() {
+        fun count(vararg etas: String): Int {
+            var done = false
+            var vibrations = 0
+            for (eta in etas) {
+                val now = AutoAlarmRuntimePolicy.arrivalVibrated(done, "0", eta)
+                if (now && !done) vibrations++
+                done = now
+            }
+            return vibrations
+        }
+        assertTrue(count("7분", "5분", "4분") == 0)
+        assertTrue(count("5분", "3분", "4분", "3분", "곧 도착", "정보 없음", "곧 도착") == 1)
+        assertTrue(count("곧 도착", "5분", "4분", "3분") == 2)
     }
 
     @Test

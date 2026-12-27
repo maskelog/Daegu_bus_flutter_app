@@ -121,7 +121,8 @@ class BusAlertService : Service() {
     // Tracking State
     internal val monitoringJobs = HashMap<String, Job>()
     internal val activeTrackings = HashMap<String, TrackingInfo>()
-    internal val pendingAutoAlarms = HashSet<String>() // 동기 중복 방지용 (coroutine 진입 전)
+    // 동기 중복 방지용. activeTrackings에 등록되기 전까지만 유지한다 — 남아 있으면 같은 노선의 다음 알람이 무시된다.
+    internal val pendingAutoAlarms: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal val monitoredRoutes = HashMap<String, Triple<String, String, Job?>>()
     internal val cachedBusInfo = HashMap<String, BusInfo>()
     private val arrivingSoonNotified = HashSet<String>()
@@ -263,6 +264,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     }
     if (!isServiceActive && !command.isStopCommand) {
         Log.w(TAG, "Service not active, ignoring command: $command")
+        acknowledgeForegroundStart()
+        stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -292,6 +295,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                 val timeSinceStop = System.currentTimeMillis() - lastManualStopTime
                 if (timeSinceStop < RESTART_PREVENTION_DURATION) {
                     Log.w(TAG, "⚠️ 사용자가 ${timeSinceStop/1000}초 전에 수동 중지했음 - 추적 시작 거부")
+                    acknowledgeForegroundStart()
+                    trackingManager.stopTrackingIfIdle()
                     return START_NOT_STICKY
                 } else {
                     // 30초가 지났으면 플래그 해제
@@ -307,6 +312,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         }
         ServiceCommand.StopAll -> {
             Log.i(TAG, "🛑🛑🛑 ACTION_STOP_TRACKING 수신! 🛑🛑🛑")
+            acknowledgeForegroundStart()
             Log.i(TAG, "🛑 Intent Action: $action")
             Log.i(TAG, "🛑 Intent Extras: ${intent?.extras?.keySet()?.joinToString()}")
             Log.i(TAG, "🛑 현재 활성 추적: ${activeTrackings.size}개")
@@ -367,6 +373,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             return START_NOT_STICKY
         }
         is ServiceCommand.StopRoute -> {
+            acknowledgeForegroundStart()
             Log.i(TAG, "ACTION_STOP_SPECIFIC_ROUTE_TRACKING: routeId=${command.routeId}, busNo=${command.busNo}, stationName=${command.stationName}, notificationId=${command.notificationId}, isAutoAlarm=${command.isAutoAlarm}, shouldRemoveFromList=${command.shouldRemoveFromList}")
                 
             // 📌 자동알람인 경우 Flutter 측에 명시적으로 중지 요청
@@ -413,6 +420,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                 val timeSinceStop = System.currentTimeMillis() - lastManualStopTime
                 if (timeSinceStop < RESTART_PREVENTION_DURATION) {
                     Log.w(TAG, "⚠️ 사용자가 ${timeSinceStop/1000}초 전에 수동 중지했음 - 포그라운드 추적 시작 거부")
+                    acknowledgeForegroundStart()
+                    trackingManager.stopTrackingIfIdle()
                     return START_NOT_STICKY
                 } else {
                     // 30초가 지났으면 플래그 해제
@@ -563,6 +572,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                 val timeSinceStop = System.currentTimeMillis() - lastManualStopTime
                 if (timeSinceStop < RESTART_PREVENTION_DURATION) {
                     Log.w(TAG, "⚠️ 사용자가 ${timeSinceStop/1000}초 전에 수동 중지했음 - 자동 알람 시작 거부")
+                    acknowledgeForegroundStart()
+                    trackingManager.stopTrackingIfIdle()
                     return START_NOT_STICKY
                 } else {
                     // 30초가 지났으면 플래그 해제
@@ -593,11 +604,13 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             alertOnArrivalOnly = intentAlertOnArrivalOnly
             val excludeHolidays = intent?.getBooleanExtra("excludeHolidays", false) ?: false
             val silent = intent?.getBooleanExtra("silent", false) ?: false
+            val vibrate = intent?.getBooleanExtra("vibrate", false) ?: false
             Log.d(TAG, "🔔 자동알람 경량화 모드 시작: $autoAlarmBusNo 번, $autoAlarmStationName, TTS=$useTTS, ArrivalOnly=$alertOnArrivalOnly")
-            autoAlarmNotifier.handleAutoAlarmLightweight(autoAlarmBusNo, autoAlarmStationName, remainingMinutes, currentStationText, routeIdText, stationIdText, useTTS, isCommuteAlarm, alarmHour, alarmMinute, targetAlarmTime, excludeHolidays, silent)
+            autoAlarmNotifier.handleAutoAlarmLightweight(autoAlarmBusNo, autoAlarmStationName, remainingMinutes, currentStationText, routeIdText, stationIdText, useTTS, isCommuteAlarm, alarmHour, alarmMinute, targetAlarmTime, excludeHolidays, silent, vibrate)
         }
         ServiceCommand.StopAutoAlarm -> {
             Log.i(TAG, "🛑 ACTION_STOP_AUTO_ALARM received")
+            acknowledgeForegroundStart()
 
             // 사용자 수동 중지 플래그 설정 (자동 알람 재시작 방지)
             isManuallyStoppedByUser = true
@@ -619,12 +632,27 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         }
         ServiceCommand.Unknown -> {
             Log.w(TAG, "Unhandled action received: $action")
+            acknowledgeForegroundStart()
             return START_NOT_STICKY
         }
     }
 
     return START_STICKY
 }
+
+    /**
+     * startForegroundService()로 받은 요청을 추적 없이 끝낼 때 부른다. startForeground()를 한 번도
+     * 부르지 않으면 시스템이 앱을 강제 종료하므로, 잠깐 포그라운드로 올렸다가 바로 내린다.
+     */
+    private fun acknowledgeForegroundStart() {
+        if (isInForeground) return
+        try {
+            startTrackingForeground(ONGOING_NOTIFICATION_ID, notificationHandler.buildOngoingNotification(mapOf()))
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Log.w(TAG, "포그라운드 시작 응답 실패: ${e.message}")
+        }
+    }
 
     // MainActivity에서 호출하는 래퍼 함수들
     fun startBusTracking(busNo: String, stationName: String, routeId: String) {
@@ -694,7 +722,7 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         fun getService(): BusAlertService = this@BusAlertService
     }
 
-    internal fun startTracking(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, exactAlarmTriggerTime: Long? = null, silent: Boolean = false) {
+    internal fun startTracking(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, exactAlarmTriggerTime: Long? = null, silent: Boolean = false, vibrate: Boolean = false) {
         serviceScope.launch {
             try {
                 Log.d(TAG, "🚀 startTracking 코루틴 시작: $busNo ($routeId), stationId=$stationId, isAutoAlarm=$isAutoAlarm")
@@ -703,16 +731,18 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                     realStationId = busApiService.getStationIdFromBsId(stationId) ?: stationId
                     Log.d(TAG, "stationId 변환: $stationId → $realStationId")
                 }
-                startTrackingInternal(routeId, realStationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent)
+                startTrackingInternal(routeId, realStationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent, vibrate)
                 exactAlarmTriggerTime?.let { activeTrackings[routeId]?.exactAlarmTriggerTime = it }
             } catch (e: Exception) {
                 Log.e(TAG, "❌ startTracking 코루틴 오류: $busNo ($routeId): ${e.message}", e)
+            } finally {
+                if (isAutoAlarm) pendingAutoAlarms.remove(routeId)
             }
         }
     }
 
-    private suspend fun startTrackingInternal(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, silent: Boolean = false) {
-        trackingManager.startTrackingInternal(routeId, stationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent)
+    private suspend fun startTrackingInternal(routeId: String, stationId: String, stationName: String, busNo: String, isAutoAlarm: Boolean = false, alarmId: Int? = null, isCommuteAlarm: Boolean = false, silent: Boolean = false, vibrate: Boolean = false) {
+        trackingManager.startTrackingInternal(routeId, stationId, stationName, busNo, isAutoAlarm, alarmId, isCommuteAlarm, silent, vibrate)
         // 백업 타이머 시작 - 메인 업데이트 실패 대비
         startBackupUpdateTimer()
     }

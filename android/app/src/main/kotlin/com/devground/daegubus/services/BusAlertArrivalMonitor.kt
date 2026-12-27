@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.devground.daegubus.models.BusInfo
+import com.devground.daegubus.utils.AlarmVibration
 import com.devground.daegubus.utils.AutoAlarmRuntimePolicy
 import com.devground.daegubus.utils.NotificationHandler
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ internal class BusAlertArrivalMonitor(
                     val trackingInfo = activeTrackings[routeId]
 
                     if (trackingInfo != null) {
+                        trackingInfo.arrivalChecked = true
                         if (firstBus != null) {
                             trackingInfo.lastBusInfo = firstBus
                             trackingInfo.consecutiveErrors = 0
@@ -200,6 +202,15 @@ internal class BusAlertArrivalMonitor(
         if (busInfo.isOutOfService || busInfo.estimatedTime == "운행종료") {
             Log.d(TAG, "버스 운행종료 상태입니다. 알림을 표시하지 않습니다: ${trackingInfo.busNo}번")
             return
+        }
+
+        // 진동 알람: 버스 한 대당 도착 임박 때 한 번만 진동
+        if (trackingInfo.vibrate) {
+            val vibrated = AutoAlarmRuntimePolicy.arrivalVibrated(
+                trackingInfo.arrivalVibrated, busInfo.remainingStops, busInfo.estimatedTime
+            )
+            if (vibrated && !trackingInfo.arrivalVibrated) AlarmVibration.arrival(service)
+            trackingInfo.arrivalVibrated = vibrated
         }
 
         // Log current time but don't restrict notifications

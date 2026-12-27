@@ -159,4 +159,25 @@ class AutoAlarmScheduleCalculatorTest {
         }
         assertEquals(expected.timeInMillis, nextTarget)
     }
+
+    @Test
+    fun startedOccurrenceMovesToTheNextDayInsteadOfRestarting() {
+        fun time(day: Int, hour: Int, minute: Int) = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, day, hour, minute, 0)
+        }.timeInMillis
+        val everyDay = intArrayOf(1, 2, 3, 4, 5, 6, 7)
+        val started = time(14, 11, 0)
+
+        assertTrue(AutoAlarmScheduleCalculator.isSameOccurrence(started, started))
+        assertFalse(AutoAlarmScheduleCalculator.isSameOccurrence(started, 0L))
+        assertFalse(AutoAlarmScheduleCalculator.isSameOccurrence(time(14, 11, 10), started))
+        assertFalse(AutoAlarmScheduleCalculator.isSameOccurrence(time(15, 11, 0), started))
+        assertEquals(
+            time(15, 11, 0),
+            AutoAlarmScheduleCalculator.findNextTargetTimeAfterOccurrence(
+                time(14, 10, 59), started, 11, 0, everyDay,
+            ),
+        )
+    }
 }

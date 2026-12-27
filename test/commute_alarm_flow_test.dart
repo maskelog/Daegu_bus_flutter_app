@@ -109,6 +109,27 @@ void main() {
     );
     expect(saved!.silent, isTrue);
     expect(saved.useTTS, isFalse);
+    expect(saved.vibrate, isFalse);
+  });
+
+  testWidgets('진동을 고르면 소리 없이 진동하는 알람으로 저장한다', (tester) async {
+    const hint = '소리 없이 추적을 시작할 때와 버스가 곧 도착할 때 진동해요';
+    final saved = await edit(
+      tester,
+      alarm(useTTS: true),
+      choose: '진동',
+      expectHint: hint,
+    );
+    expect(saved!.vibrate, isTrue);
+    expect(saved.silent, isTrue);
+    expect(saved.useTTS, isFalse);
+
+    final reopened = await edit(
+      tester,
+      AutoAlarm.fromJson(saved.toJson()),
+      expectHint: hint,
+    );
+    expect(reopened!.vibrate, isTrue);
   });
 
   testWidgets('음성을 꺼 둔 기존 알람은 알람음으로 이어진다', (tester) async {
@@ -136,6 +157,8 @@ void main() {
     final json = alarm(useTTS: false, silent: true).toJson();
     expect(AutoAlarm.fromJson(json).silent, isTrue);
     json.remove('silent');
+    json.remove('vibrate');
     expect(AutoAlarm.fromJson(json).silent, isFalse);
+    expect(AutoAlarm.fromJson(json).vibrate, isFalse);
   });
 }

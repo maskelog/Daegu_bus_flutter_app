@@ -8,6 +8,7 @@ import android.util.Log
 import com.devground.daegubus.services.BusAlertService
 import com.devground.daegubus.utils.AutoAlarmScheduleCalculator
 import com.devground.daegubus.utils.HolidayGate
+import com.devground.daegubus.utils.StartedOccurrenceStore
 
 class AlarmReceiver : BroadcastReceiver() {
     private val TAG = "AlarmReceiver"
@@ -54,6 +55,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
             val silent = intent.getBooleanExtra("silent", false)
+            val vibrate = intent.getBooleanExtra("vibrate", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val gateExcludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -84,6 +86,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("currentStation", "")
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", gateExcludeHolidays)
@@ -98,6 +101,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 } else {
                     context.startService(busIntent)
                 }
+                StartedOccurrenceStore.markStarted(context, intent.getIntExtra("alarmId", 0), targetAlarmTime)
                 Log.d(TAG, "✅ BusAlertService 시작 요청 완료 (메인 스레드)")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ BusAlertService 시작 실패: ${e.javaClass.simpleName}: ${e.message}", e)
@@ -150,6 +154,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val stationId = intent.getStringExtra("stationId") ?: return
             val useTTS = intent.getBooleanExtra("useTTS", true)
             val silent = intent.getBooleanExtra("silent", false)
+            val vibrate = intent.getBooleanExtra("vibrate", false)
             val isCommuteAlarm = intent.getBooleanExtra("isCommuteAlarm", false)
             val alertOnArrivalOnly = intent.getBooleanExtra("alertOnArrivalOnly", false)
             val excludeHolidays = intent.getBooleanExtra("excludeHolidays", false)
@@ -199,6 +204,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("stationId", stationId)
                 putExtra("useTTS", useTTS)
                 putExtra("silent", silent)
+                putExtra("vibrate", vibrate)
                 putExtra("isCommuteAlarm", isCommuteAlarm)
                 putExtra("alertOnArrivalOnly", alertOnArrivalOnly)
                 putExtra("excludeHolidays", excludeHolidays)

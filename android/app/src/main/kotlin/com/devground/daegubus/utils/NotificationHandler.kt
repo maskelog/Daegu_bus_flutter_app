@@ -251,15 +251,15 @@ class NotificationHandler(private val context: Context) {
 
             if (firstTracking != null) {
                 val busInfo        = firstTracking.lastBusInfo
-                val remainingMin   = busInfo?.getRemainingMinutes() ?: 0
+                val remainingMin   = busInfo?.getRemainingMinutes() ?: LiveUpdateText.UNKNOWN_MINUTES
                 val stopsInt       = busInfo?.remainingStops?.filter { it.isDigit() }?.toIntOrNull() ?: 0
                 val currentStation = busInfo?.currentStation?.takeIf { it.isNotBlank() && it != "정보 없음" }
                 val extraCount     = activeTrackings.size - 1
 
                 // ── 레퍼런스 구조: 제목 / 본문 / 상태칩 ────────────────────────────
-                val liveTitle = buildLiveTitle(firstTracking.busNo, stopsInt, remainingMin, busInfo?.estimatedTime)
-                val liveBody  = buildLiveBody(firstTracking.stationName, currentStation, stopsInt, remainingMin, extraCount)
-                val chipText  = buildChipText(stopsInt, remainingMin, busInfo?.estimatedTime)
+                val liveTitle = LiveUpdateText.title(firstTracking.busNo, stopsInt, remainingMin, busInfo?.estimatedTime, firstTracking.arrivalChecked)
+                val liveBody  = LiveUpdateText.body(firstTracking.stationName, currentStation, stopsInt, remainingMin, extraCount)
+                val chipText  = LiveUpdateText.chip(stopsInt, remainingMin, busInfo?.estimatedTime, firstTracking.arrivalChecked)
 
                 liveBuilder
                     .setContentTitle(liveTitle)
@@ -272,7 +272,7 @@ class NotificationHandler(private val context: Context) {
                     liveBuilder.setLargeIcon(it)
                 }
 
-                val progress      = calcProgress(stopsInt, remainingMin)
+                val progress      = LiveUpdateText.progress(stopsInt, remainingMin)
                 val remaining     = (100 - progress).coerceIn(0, 100)
 
                 try {
@@ -347,7 +347,7 @@ class NotificationHandler(private val context: Context) {
 
         firstTracking?.lastBusInfo?.let { busInfo ->
             val stopsForChip = busInfo.remainingStops?.filter { it.isDigit() }?.toIntOrNull() ?: 0
-            val statusText = buildChipText(stopsForChip, busInfo.getRemainingMinutes(), busInfo.estimatedTime)
+            val statusText = LiveUpdateText.chip(stopsForChip, busInfo.getRemainingMinutes(), busInfo.estimatedTime, firstTracking.arrivalChecked)
             try { notificationBuilder.setShortCriticalText(statusText) } catch (_: Exception) { }
         }
 
@@ -364,81 +364,7 @@ class NotificationHandler(private val context: Context) {
         return builtNotification
     }
 
-    // ── Live Update 텍스트 빌더 (레퍼런스: live-update/DeliveryStatus.kt 참고) ──
-
-    /**
-     * 상태칩 텍스트 (max 7자)
-     * "7개소전" / "곧도착" / "도착" / "2분후" 형식
-     */
-    private fun buildChipText(stopsInt: Int, remainingMinutes: Int, estimatedTime: String?): String {
-        val normalized = estimatedTime?.trim().orEmpty().replace(" ", "")
-        return when {
-            normalized.contains("지나") || normalized.contains("종료") -> "지나감"
-            stopsInt == 1                                               -> "곧도착"
-            stopsInt > 1                                               -> "${stopsInt}개소전"
-            remainingMinutes <= 0                                      -> "곧도착"
-            remainingMinutes > 0                                       -> "${remainingMinutes}분후"
-            else                                                       -> "???"
-        }.take(7)
-    }
-
-    /**
-     * Live Update 알림 제목
-     * "623번 · 7개소전" / "623번 · 곧 도착" 형식
-     */
-    private fun buildLiveTitle(busNo: String, stopsInt: Int, remainingMinutes: Int, estimatedTime: String?): String {
-        val normalized = estimatedTime?.trim().orEmpty().replace(" ", "")
-        return when {
-            normalized.contains("지나") || normalized.contains("종료") -> "${busNo}번 버스 지나감"
-            stopsInt == 1                                               -> "${busNo}번 버스 · 곧 도착"
-            stopsInt > 1                                               -> "${busNo}번 버스 · ${stopsInt}개소 전"
-            remainingMinutes <= 0                                      -> "${busNo}번 버스 · 곧 도착"
-            remainingMinutes > 0                                       -> "${busNo}번 버스 · ${remainingMinutes}분 후 도착"
-            else                                                       -> "${busNo}번 도착 정보 없음"
-        }
-    }
-
-    /**
-     * Live Update 알림 본문
-     * "현재: 명덕역 → 대구역 방향" 형식
-     */
-    private fun buildLiveBody(
-        stationName: String,
-        currentStation: String?,
-        stopsInt: Int,
-        remainingMinutes: Int,
-        extraCount: Int
-    ): String {
-        val dest = if (stationName.length > 10) "${stationName.take(10)}.." else stationName
-        val locationPart = if (!currentStation.isNullOrBlank() && currentStation != "정보 없음") {
-            "현재: $currentStation"
-        } else { "" }
-        val stopsPart = when {
-            stopsInt > 0          -> "$dest 방향 · ${stopsInt}정거장 남음"
-            remainingMinutes > 0  -> "$dest 방향 · ${remainingMinutes}분"
-            else                  -> dest
-        }
-        val extraLabel = if (extraCount > 0) " (+${extraCount})" else ""
-        return if (locationPart.isNotEmpty()) "$locationPart → $stopsPart$extraLabel"
-               else "$stopsPart$extraLabel"
-    }
-
-    /** 정거장 수 기반 progress 계산 (없으면 분 기반 fallback) */
-    private fun calcProgress(stopsInt: Int, remainingMinutes: Int): Int {
-        val MAX_STOPS = 30
-        val MAX_MINUTES = 30
-        return when {
-            stopsInt > 0          -> ((MAX_STOPS - stopsInt.coerceIn(0, MAX_STOPS)) * 100 / MAX_STOPS)
-            remainingMinutes > 0  -> ((MAX_MINUTES - remainingMinutes.coerceIn(0, MAX_MINUTES)) * 100 / MAX_MINUTES)
-            else                  -> 100
-        }.coerceIn(0, 100)
-    }
-
     // ── 레거시 포맷 (API 15 이하 fallback용) ─────────────────────────────────
-
-    private fun buildLiveUpdateStatusChipText(estimatedTime: String?, remainingMinutes: Int, remainingStops: Int): String {
-        return buildChipText(remainingStops, remainingMinutes, estimatedTime)
-    }
 
     private fun buildTrackingHeadline(busNo: String, timeText: String): String {
         return when (timeText) {
@@ -499,6 +425,7 @@ class NotificationHandler(private val context: Context) {
      * 같은 이유로 시간 조건에서 제외한다.
      */
     private fun isArrivalImminent(busInfo: com.devground.daegubus.models.BusInfo): Boolean {
+        if (AutoAlarmRuntimePolicy.isDepartureScheduled(busInfo.estimatedTime)) return false
         val stops = busInfo.remainingStops.filter { it.isDigit() }.toIntOrNull()
         val minutes = busInfo.getRemainingMinutes()
         val isTimeBasedClose = busInfo.estimatedTime == "곧 도착" ||
