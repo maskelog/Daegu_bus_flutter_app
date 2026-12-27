@@ -24,6 +24,8 @@ data class TrackingInfo(
     var vibrate: Boolean = false,
     // 이번 버스의 도착 임박 진동을 이미 했는지
     var arrivalVibrated: Boolean = false,
+    // 도착 정보를 한 번이라도 조회했는지 — 첫 조회 전 "확인 중"과 조회 후 "정보 없음"을 구분
+    var arrivalChecked: Boolean = false,
     // [추가] 버스 타입 정보 (1: 급행, 2: 좌석, 3: 일반, 4: 지선/마을)
     var routeTCd: String? = null,
     // [추가] 자동알람 정확한 발화 시각 (ms) - 다중 알람 동시 추적 시 각각 독립된 시각 보유

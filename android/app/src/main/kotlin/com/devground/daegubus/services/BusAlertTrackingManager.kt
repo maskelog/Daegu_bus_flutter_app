@@ -175,6 +175,7 @@ class BusAlertTrackingManager(
                         }
                         val currentInfo = activeTrackings[routeId] ?: break
                         currentInfo.consecutiveErrors = 0
+                        currentInfo.arrivalChecked = true
 
                         val firstBus = arrivals.firstOrNull { !it.isOutOfService }
                         if (firstBus != null) {

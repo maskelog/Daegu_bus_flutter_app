@@ -65,6 +65,7 @@ internal class BusAlertArrivalMonitor(
                     val trackingInfo = activeTrackings[routeId]
 
                     if (trackingInfo != null) {
+                        trackingInfo.arrivalChecked = true
                         if (firstBus != null) {
                             trackingInfo.lastBusInfo = firstBus
                             trackingInfo.consecutiveErrors = 0
