@@ -35,6 +35,13 @@ class LiveUpdateTextTest {
     }
 
     @Test
+    fun oneStopAwayButFarShowsMinutes() {
+        assertEquals("651번 버스 · 13분 후 도착", title(1, 13, "13분"))
+        assertEquals("13분후", chip(1, 13, "13분"))
+        assertEquals("651번 버스 · 곧 도착", title(1, 4, "4분"))
+    }
+
+    @Test
     fun knownArrivalKeepsExistingText() {
         assertEquals("651번 버스 · 곧 도착", title(0, 0, "곧 도착"))
         assertEquals("곧도착", chip(0, 0, "전"))

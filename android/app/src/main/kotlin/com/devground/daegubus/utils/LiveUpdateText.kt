@@ -8,6 +8,9 @@ package com.devground.daegubus.utils
  */
 object LiveUpdateText {
     const val UNKNOWN_MINUTES = -1
+
+    /** 급행·직행은 한 정류장 전이어도 10분 넘게 남을 수 있어, 이 시간부터는 "곧 도착"이라 하지 않는다. */
+    private const val FAR_MINUTES = 5
     private const val MAX_STOPS = 30
     private const val MAX_MINUTES = 30
 
@@ -15,7 +18,7 @@ object LiveUpdateText {
     fun chip(stops: Int, minutes: Int, estimatedTime: String?, arrivalChecked: Boolean): String = when {
         isPassed(estimatedTime) -> "지나감"
         AutoAlarmRuntimePolicy.isDepartureScheduled(estimatedTime) -> "출발예정"
-        stops == 1 -> "곧도착"
+        stops == 1 && minutes < FAR_MINUTES -> "곧도착"
         stops > 1 -> "${stops}개소전"
         minutes > 0 -> "${minutes}분후"
         minutes == 0 -> "곧도착"
@@ -26,7 +29,7 @@ object LiveUpdateText {
     fun title(busNo: String, stops: Int, minutes: Int, estimatedTime: String?, arrivalChecked: Boolean): String = when {
         isPassed(estimatedTime) -> "${busNo}번 버스 지나감"
         AutoAlarmRuntimePolicy.isDepartureScheduled(estimatedTime) -> "${busNo}번 버스 · 출발 예정"
-        stops == 1 -> "${busNo}번 버스 · 곧 도착"
+        stops == 1 && minutes < FAR_MINUTES -> "${busNo}번 버스 · 곧 도착"
         stops > 1 -> "${busNo}번 버스 · ${stops}개소 전"
         minutes > 0 -> "${busNo}번 버스 · ${minutes}분 후 도착"
         minutes == 0 -> "${busNo}번 버스 · 곧 도착"

@@ -20,6 +20,13 @@ class AutoAlarmRuntimePolicyTest {
     }
 
     @Test
+    fun arrivalVibrationWaitsWhenFewStopsButFar() {
+        assertFalse(AutoAlarmRuntimePolicy.arrivalVibrated(false, "1", "13분"))
+        assertFalse(AutoAlarmRuntimePolicy.arrivalVibrated(false, "2", "기점출발예정"))
+        assertTrue(AutoAlarmRuntimePolicy.arrivalVibrated(false, "1", "4분"))
+    }
+
+    @Test
     fun arrivalVibratesOncePerBus() {
         fun count(vararg etas: String): Int {
             var done = false
