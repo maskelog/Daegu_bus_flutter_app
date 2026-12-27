@@ -121,7 +121,8 @@ class BusAlertService : Service() {
     // Tracking State
     internal val monitoringJobs = HashMap<String, Job>()
     internal val activeTrackings = HashMap<String, TrackingInfo>()
-    internal val pendingAutoAlarms = HashSet<String>() // 동기 중복 방지용 (coroutine 진입 전)
+    // 동기 중복 방지용. activeTrackings에 등록되기 전까지만 유지한다 — 남아 있으면 같은 노선의 다음 알람이 무시된다.
+    internal val pendingAutoAlarms: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal val monitoredRoutes = HashMap<String, Triple<String, String, Job?>>()
     internal val cachedBusInfo = HashMap<String, BusInfo>()
     private val arrivingSoonNotified = HashSet<String>()
@@ -708,6 +709,8 @@ override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                 exactAlarmTriggerTime?.let { activeTrackings[routeId]?.exactAlarmTriggerTime = it }
             } catch (e: Exception) {
                 Log.e(TAG, "❌ startTracking 코루틴 오류: $busNo ($routeId): ${e.message}", e)
+            } finally {
+                if (isAutoAlarm) pendingAutoAlarms.remove(routeId)
             }
         }
     }

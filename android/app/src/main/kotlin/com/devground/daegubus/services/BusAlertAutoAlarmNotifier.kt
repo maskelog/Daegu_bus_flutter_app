@@ -704,6 +704,7 @@ class BusAlertAutoAlarmNotifier(private val service: BusAlertService) {
                         )
                     } else {
                         Log.e("BusAlertService", "❌ 자동알람 stationId 보정 실패: routeId=$routeId, stationId=$stationId")
+                        service.pendingAutoAlarms.remove(routeId)
                     }
                 }
             } else {
